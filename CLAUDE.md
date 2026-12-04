@@ -21,7 +21,7 @@ HedgehogEngine uses **Premake5** to generate Visual Studio 2022 solution files. 
 ```bat
 Scripts\SetupWindows.bat
 ```
-This initializes git submodules recursively and generates `HedgehogEngine.sln`.
+This initializes git submodules recursively and generates `HedgehogEngine.sln`. With only Visual Studio 2026 installed, run `Scripts\SetupWindows2026.bat` instead (since HE-524): the bundled Premake has no `vs2026` action, so it runs `vs2022` with `Build.lua`'s `--msvc-toolset=v145` option, which puts every project on the VS 2026 toolset; VS 2026 opens the solution and `Build.bat` finds its MSBuild.
 
 **Building (CLI — always build after code changes, a change is not done until it compiles):**
 ```
