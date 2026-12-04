@@ -1,10 +1,22 @@
 include "Dependencies.lua"
 
+-- The vs2022 action writes the VS 2022 toolset (v143). Scripts\SetupWindows2026.bat passes
+-- --msvc-toolset=v145 so the same projects build with Visual Studio 2026's toolset instead.
+newoption {
+   trigger     = "msvc-toolset",
+   value       = "TOOLSET",
+   description = "MSVC platform toolset to write into the projects, e.g. v145 for Visual Studio 2026"
+}
+
 workspace "HedgehogEngine"
    architecture "x64"
    configurations { "Debug", "Release" }
    startproject "Editor"
    staticruntime "off"
+
+   if _OPTIONS["msvc-toolset"] then
+      toolset ("msc-" .. _OPTIONS["msvc-toolset"])
+   end
 
    filter "system:windows"
       buildoptions {  }
