@@ -1,184 +1,147 @@
 # Development Workflow
 
+```
+Auto-merge labels: feature, tooling
+```
+
+`/work` squash-merges a green PR whose ticket carries one of these labels and leaves every other PR for review.
+Change the list here; no command needs editing.
+
 Every change to HedgehogEngine starts as a Jira ticket in project **HE**
-(https://viktoravoitovych.atlassian.net) and lands as one small, reviewable pull
-request.
-
-## Why this exists
-
-The renderer-architecture work reached ~45,000 changed lines on a single branch
-before anyone tried to review it. A diff that size cannot be reviewed — not by a
-human, not by a tool. The fix is not "review harder", it is to never create that
-diff: break the problem down *before* writing code, and merge in slices small
-enough that each one can be read in one sitting.
-
-**The size rule: a pull request targets under 1000 changed lines.** Trivial
-mechanical diffs (renames, formatting, generated files) are exempt — say so in
-the PR description. Anything else that exceeds the budget is a ticket that was
-not broken down far enough; split it.
+(https://viktoravoitovych.atlassian.net) and lands as one pull request on `master`. `master` is always green.
 
 ---
 
-## One-time setup
-
-### 1. Install the git hooks
+## The pipeline
 
 ```
-Scripts\InstallHooks.bat
+/plan <idea>   research → breakdown → approval → epic + tickets in Jira
+/work [epic]   per unblocked ticket: branch → implement + tests → commit → /gates → PR → merge (if allowed) → next
+/gates         validation for the current branch: the gates below + the reviewer agent; prints a PR-ready result
+/ship          Claude Code's built-in: commit, push, open the PR, review, watch it until merged (never merges)
+/docs [epic]   update Confluence space HE (and in-repo docs) once an epic's tickets have merged
 ```
 
-Points `core.hooksPath` at `.githooks/`. This gives you:
+There is **one human checkpoint**: approving the breakdown in `/plan`. After that `/work` runs until the epic is done
+or blocked, stopping only for `core`/`api` PRs (which wait for review) or a ticket that proves wrong.
 
-- `prepare-commit-msg` — prefills `HE-123: ` from the current branch name.
-- `commit-msg` — rejects a commit whose subject has no ticket key.
+For hand-driven work: branch, implement, run `/gates`, then `/ship` (or push and open the PR yourself) with the
+`/gates` result in the PR body.
 
-`Scripts\SetupWindows.bat` runs this for you.
-
-### 2. Connect Jira to GitHub (do once, in the browser)
-
-1. In Jira: **Apps → Explore more apps →** search *GitHub for Jira* → **Install**.
-   (Or start from GitHub's side at https://github.com/apps/jira.)
-2. **Configure → Connect a GitHub account**, authorize the app, and grant it
-   access to `vVoitovych/HedgehogEngine`.
-3. Jira now scans branches, commits and PRs for `HE-<number>` and shows them in
-   the ticket's **Development** panel.
-
-### 3. Add the two automation rules
-
-**Project settings → Automation → Create rule** in the HE project:
-
-| Rule | Trigger | Action |
-|------|---------|--------|
-| Move to In Review | *Pull request created* | Transition issue to **In Review** |
-| Move to Done | *Pull request merged* | Transition issue to **Done** |
-
-Optionally a third: *Branch created* → transition to **In Progress**.
-
-Jira ships templates for all three — look for "When a pull request is created"
-in the rule template list rather than building them from scratch. The pull
-request triggers only appear once step 2 is complete.
-
-The HE workflow already has the four statuses these rules need:
-**To Do → In Progress → In Review → Done**.
+State lives in Jira (the plan is the ticket description) and in `workflow/<EPIC-KEY>.md` (ticket table, branches,
+status, PR links: the resume point after a session reset; gitignored).
 
 ---
 
 ## Ticket model
 
 | Level | Issue type | Scope |
-|-------|-----------|-------|
-| Initiative | **Epic** | A body of work spanning weeks, e.g. *Renderer architecture rewrite*. Never coded against directly. |
-| Unit of work | **Story** | One PR that changes observable behaviour (a feature, a fix a user would notice). |
-| Unit of work | **Task** | One PR of internal work — refactor, extraction, build/tooling, test coverage. |
+|---|---|---|
+| Initiative | **Epic** | a body of work; never coded against directly |
+| Unit of work | **Story** | one PR that changes observable behaviour |
+| Unit of work | **Task** | one PR of internal work: refactor, tooling, tests |
 
-**One ticket = one branch = one pull request = one merge.** If a ticket cannot
-be delivered in under ~1000 lines, it is two tickets.
+One ticket = one branch = one PR = one merge. No Subtasks (they get no board card in a team-managed project).
+Ordering is **Blocks** links: `HE-12 blocks HE-13` means 13 cannot start until 12 has merged.
 
-Subtasks are not used. They do not get their own board cards in a team-managed
-project, and the extra level buys nothing when every Story is already one PR.
+### Layer labels
 
-Ordering between tickets is expressed with **Blocks** links, not by ticket
-number. `HE-12 blocks HE-13` means 13 cannot start until 12 has merged.
+Every ticket has exactly one layer label. Split by **what a change touches**, not by its size.
 
-### What a good ticket contains
+| Label | Meaning | Examples |
+|---|---|---|
+| `core` | engine internals other modules sit on, no public surface change | ECS storage, RHI backend, render graph compiler, frame loop, threading, memory, serialization internals |
+| `api` | a surface something outside the module consumes | `*/api/` headers, `*_API` exports, Lua bindings, file and asset formats (`.graph`, `.prefab`, scene YAML, `.navmesh`, ...), `Project.yaml`/`engine_settings.yaml` schema, Editor/Game CLI flags |
+| `feature` | builds on existing core and API | a component, system, pass type, editor panel or sample scene |
+| `tooling` | build, scripts, CI, workflow, docs only | |
 
-- **Summary** — imperative and specific: *Extract RHIContext swapchain ownership
-  into SwapchainManager*, not *Swapchain work*.
-- **Description** — the problem, the intended approach, and the files/modules in
-  scope.
-- **Acceptance criteria** — a checklist someone else could verify.
-- **Size estimate** — expected changed lines, so an over-budget ticket is
-  visible before the code is written.
+Rules:
 
-### Definition of Done
-
-A ticket is Done when its PR is merged and:
-
-- `Scripts\Build.bat Debug` and `Scripts\Build.bat Release` both exit 0.
-- `Scripts\RunTests.bat Debug` exits 0.
-- If it touched HedgehogRenderer, RHI or shaders:
-  `Binaries\windows-x86_64\Debug\Editor.exe --smoke-test` exits 0.
-- If it touched the frame loop or a render pass: before/after `--benchmark`
-  numbers are quoted in the PR (see PERFORMANCE.md).
-- The code follows CODING_CONVENTIONS.md.
+- **A `core` or `api` change is its own ticket**, never bundled with the feature that motivates it or with migrating
+  its callers. An API change is: the `api` ticket (new surface beside the old) → feature/migration tickets → a cleanup
+  ticket removing the old surface.
+- **One concern per ticket**, one a reviewer can hold in their head. If its goal needs "and", split it. There is no line
+  budget: what makes a PR hard to review is mixed concerns, not length.
+- Every ticket leaves `master` building and green: add the new path beside the old, gate an incomplete feature behind
+  a setting or constant, land an interface before its callers.
+- Tests ship in the same ticket as the code they cover.
+- **The description is the plan**: Problem, Approach, Files in scope, Acceptance criteria (verifiable by someone
+  else), Verification. There are no separate plan files.
 
 ---
 
-## Branching
+## Gates
 
-**Task branches cut from `master` and merge back to `master`.** There are no
-long-lived integration branches.
+`/gates` runs these; a PR is not opened until they pass. CI has no GPU and no build, so they are all local.
 
-Long-lived epic branches were considered and rejected: they re-create exactly
-the problem this workflow exists to prevent — the epic-to-master pull request is
-just as unreviewable as the 45,000-line diff was, and the branch drifts from
-master for as long as it lives.
+| Always | + `core` | + `api` |
+|---|---|---|
+| `Scripts\Build.bat Release` exits 0 | `Editor.exe --smoke-test` and `--game-mode` (Debug) exit 0 | everything in `core` |
+| `Scripts\RunTests.bat Debug` exits 0 (boundary check, Debug build, every test exe) | before/after `--benchmark` numbers in the PR if the frame loop, a pass or a hot path is touched | old callers still compile, or the migration is a named follow-up ticket |
+| the `reviewer` agent finds no Critical/High issue | the reviewer looks harder at threading, lifetime, Vulkan sync | a FeatureTest sample or test exercises the new surface |
+| | | the PR lists the Confluence pages `/docs` must change |
 
-Instead, keep `master` always green and land partial work safely:
+Whatever the label: `--smoke-test` and `--game-mode` when the renderer, RHI or shaders are touched, and
+benchmark numbers (`PERFORMANCE.md`) when the frame loop or a render pass is.
 
-- Add the new code path alongside the old one and switch over in a later ticket.
-- Gate an incomplete feature behind a settings flag or a compile-time constant.
-- Land an interface with no callers, then land callers in the next ticket.
+## Merging
 
-Only if intermediate states genuinely cannot build or run should you raise an
-integration branch — and then say so in the epic, so the eventual merge is
-expected rather than a surprise.
+- Labels in `Auto-merge labels` (top of this file): after the gates are green, `/work` runs
+  `gh pr merge --squash --delete-branch`, pulls `master` and moves on.
+- Every other label: `/work` opens the PR and leaves it for review, continuing with tickets it does not block. If
+  every remaining ticket is blocked by a PR awaiting review, it stops and lists them.
+- Jira follows the code: PR opened → **In Review**, PR merged → **Done** (automation rules, below).
 
-### Names
+---
+
+## Branching and names
+
+Task branches are cut from `master` and merge back to `master`; there are no long-lived integration branches. A
+ticket blocked only by an open PR may be stacked on that PR's branch, and its PR says so.
 
 | Thing | Format | Example |
-|-------|--------|---------|
+|---|---|---|
 | Branch | `<epic>/HE-<n>-<short-slug>` | `renderer/HE-42-extract-swapchain-manager` |
 | Commit subject | `HE-<n>: <imperative summary>` | `HE-42: Move swapchain ownership into SwapchainManager` |
 | PR title | `HE-<n>: <summary>` | `HE-42: Extract SwapchainManager from RHIContext` |
 
-`<epic>` is a short lowercase name for the ticket's epic (`foundations`,
-`physics`, `renderer`, ...), so branches of one epic group together. The ticket
-key stays in the name: the `prepare-commit-msg` hook takes it from there, and
-Jira links the branch to its ticket by it.
-
-All three are scanned by Jira. The PR title is the one that matters most — it
-becomes the squash-merge commit subject, and CI rejects a PR whose title has no
-ticket key.
-
-For the rare commit with genuinely no ticket, prefix `NO-TICKET: `. Use it
-sparingly; it exists so you never reach for `--no-verify`.
+`<epic>` is a short lowercase name for the ticket's epic (`foundations`, `physics`, `renderer`, `tooling`, ...). The
+PR title becomes the squash-merge subject, and CI rejects a PR whose title has no key. A commit with genuinely no
+ticket uses `NO-TICKET: `; it exists so nobody reaches for `--no-verify`.
 
 ---
 
-## The loop
+## One-time setup
+
+### 1. Build tools and hooks
 
 ```
-1. Pick a ticket        HE-42, status To Do
-2. git switch -c renderer/HE-42-extract-swapchain-manager master
-3. Work on that branch
-4. Validate: Scripts\Build.bat Debug and Release, Scripts\RunTests.bat Debug
-   (plus --smoke-test and --game-mode after renderer changes)
-5. Commit, each subject starting HE-42:
-6. Push and open a PR titled "HE-42: ..."   -> Jira moves HE-42 to In Review
-7. Review, address feedback, merge          -> Jira moves HE-42 to Done
-8. git switch master && git pull
+Scripts\UpdateSubmodules.bat
+cd Scripts && SetupWindows.bat          (VS 2022; or Scripts\SetupWindows2026.bat for VS 2026)
 ```
 
-Steps 6 and 7 are the whole point: the ticket state follows the code, and you
-never have to remember to update the board.
+The Setup scripts generate `HedgehogEngine.sln` and run `Scripts\InstallHooks.bat`, which points `core.hooksPath` at
+`.githooks/`: `prepare-commit-msg` prefills `HE-123: ` from the branch name, `commit-msg` rejects a subject without a
+key.
 
----
+### 2. GitHub CLI
 
-## Breaking a problem down
+`/work` opens and merges PRs with `gh`: install it (`winget install GitHub.cli`) and run `gh auth login` once.
 
-Run `/jira-tickets <problem>`. It researches the codebase, proposes an epic and
-a sized set of Stories/Tasks with Blocks links, shows you the breakdown for
-approval, and only then creates them in Jira.
+### 3. Claude Code permissions (optional)
 
-Rules of thumb it applies, and you should too:
+`/work` runs unattended; without allow rules it stops at every build, test and git command for approval. To avoid
+that, add allow rules yourself in `.claude/settings.local.json` (personal) or `.claude/settings.json` (shared), for
+example `PowerShell(Scripts\Build.bat:*)`, `PowerShell(Scripts\RunTests.bat:*)`,
+`PowerShell(Binaries\windows-x86_64\Debug\Editor.exe:*)`, `PowerShell(Binaries\windows-x86_64\Release\Editor.exe:*)`,
+`PowerShell(git add:*)`, `PowerShell(git commit:*)`, `PowerShell(git switch:*)`, `PowerShell(git pull:*)`,
+`PowerShell(git push:*)`, `PowerShell(gh pr create:*)`, `PowerShell(gh pr edit:*)`, `PowerShell(gh pr merge:*)`.
 
-- **Split by module boundary.** The dependency graph in CLAUDE.md is the natural
-  seam — a ticket that touches RHI *and* HedgehogRenderer *and* Editor is
-  usually three tickets.
-- **Split interface from implementation.** Land the header and a stub, then the
-  implementation, then the migration of callers.
-- **Split migration by call site.** Ten call sites moving to a new API is often
-  three tickets, not one.
-- **Keep tests with the code they cover** — a ticket ships its own tests, it is
-  not followed by a "and now add tests" ticket.
+### 4. Jira, GitHub and Confluence
+
+- Jira's *GitHub for Jira* app is connected to `vVoitovych/HedgehogEngine`, so branches, commits and PRs show in each
+  ticket's Development panel.
+- HE automation rules: *Pull request created* → **In Review**; *Pull request merged* → **Done**.
+- Workflow statuses: **To Do → In Progress → In Review → Done**.
+- Claude Code reaches Jira and Confluence through the Atlassian MCP connector (cloudId
+  `6aaa8340-b88e-4ff0-9126-81f307ca19e5`). `/plan`, `/work`, `/gates` and `/docs` need it connected.
