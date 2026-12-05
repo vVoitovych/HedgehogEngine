@@ -1,6 +1,3 @@
-# Runtime workflow state — not committed
-current-ticket.md
-current-plan.md
-progress.md
-current-breakdown.md
-current-tickets.md
+# Workflow state for /plan, /work and /docs: per-epic resume files. Never committed.
+*
+!.gitignore

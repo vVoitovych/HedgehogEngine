@@ -1,0 +1,33 @@
+# HedgehogRuntime (static lib, namespace `Runtime`) and Game
+
+The editor-free game loop. `Game/` (`Game.exe`: a console in Debug, a window in Release) and the Editor's
+`--game-mode` (`Editor/GameMode.cpp`) are thin callers of `GameRuntime`. **Never ImGui** here or in `Game/`
+(boundary rule 4); `--game-mode` fails if an ImGui context ever exists.
+
+## GameRuntime (`api/GameRuntime.hpp`)
+
+- `RuntimeDesc`: `ScenePath` (empty: the project's `startup_scene`, else `FallbackScenePath`), `MaxFrames` (0 = until
+  the window closes), `FixedFrameTime` (nullopt = real time clamped to `MAX_FRAME_TIME` 0.25 s), `SettingsPath`,
+  `ProjectPath` (read, never written), `EditorSaves`, `UseProjectWindow`, `Mounts`.
+- `Init` order matters: read the project through `project://` alone (it may describe the window), build the engine and
+  window, mount, register the script system, start audio with a device, set the saves folder, load settings
+  **before** the renderer is built, load the scene, `Play`, build the `Renderer`.
+- `RunFrame`: input (whole window as the game view), `UpdateGameInput`, `UpdateContext`, extraction, `SyncResources`,
+  `RenderFrame`. Returns false once `MaxFrames` ran, the window closes, or a script called `Application.quit()` (that
+  frame completes). Applies the script's cursor request when it changes.
+- `Shutdown` (and the destructor, safe twice): stop Play, restore the cursor, clean up renderer then engine.
+- With `UseProjectWindow` (Game.exe only): project window title/size/fullscreen, vsync as the present mode,
+  `window.max_fps` through `FrameLimiter` (timer then spin for the last millisecond), player settings from
+  `player://player_settings.yaml` applied before the window and re-applied when their version moves.
+
+## Game.exe
+
+`Game.exe [--frames N] [--project <folder>]`. The project is the nearest `Project.yaml` above the exe (a package),
+else the dev tree's `Projects/FeatureTest`, or `--project` (set through `FS::SetProjectRootDirectory`, so engine files
+still come from the engine root). Exits nonzero if the game does not start or on any Vulkan validation error.
+Logs average FPS on shutdown.
+
+`--game-mode` passes a fixed 1/60 s `FixedFrameTime`, so its runs are reproducible.
+
+Tests: `FrameLimiter` is tested in HedgehogEngineTest (`test_frame_limiter.cpp`, which compiles the source
+directly); the rest is covered by `--game-mode` and `PackageGame.bat`'s 120-frame run.

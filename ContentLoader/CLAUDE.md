@@ -1,0 +1,44 @@
+# ContentLoader (DLL, namespace `ContentLoader`)
+
+Turns files into plain data: meshes (OBJ, glTF, GLB), textures (stb_image), fonts (stb_truetype), animations and
+materials from glTF, HDR environments and their bake, DDS compressed textures, mesh LODs. Results are plain structs
+(`api/Loaded*.hpp`) so header-only users (HedgehogUI, HedgehogAnimation) need no link. Every loader takes an
+`FS::FileSystemManager` and a path under `assets://` unless it names a mount, and logs once and returns nullopt on
+failure.
+
+## Meshes
+
+- `LoadMesh`: positions, UVs, normals, **tangents** (`Vector4`, w = handedness; glTF `TANGENT` when every primitive has
+  it, else `GenerateTangents`), skinning (`Joints` `Vector4u`, `Weights` summing to 1; all-zero weights bind to joint 0),
+  `Skin` (joints ordered parent before child, vertex joints remapped), `MaterialIndex` (first primitive's; -1 for OBJ
+  or none), and `LodIndices` (`GenerateMeshLods` through meshoptimizer: each level half the triangles of the one
+  before, none under 1024 triangles). An OBJ corner without UV gets (0, 0), without normal a smooth area-weighted one.
+- glTF accessors go through one stride-aware reader (`src/GltfModel`: `ReadAccessor`, `FindSkin`, `OrderSkinJoints`,
+  the one place joints are ordered). Each primitive's indices are offset by the vertices before it; one mesh is one
+  draw, so several materials in one mesh keep the first with a warning.
+- `LoadAnimations`: clips on the same joint indices as `LoadMesh`'s skin; CUBICSPLINE keeps value keys as Linear.
+- `LoadGltfMaterials`: factors, alpha mode, cutoff, double-sidedness and map paths resolved next to the file, without
+  decoding images. Embedded images are skipped with a warning.
+
+## Textures, fonts, environments
+
+- `LoadFont(file, pixelHeight)`: printable ASCII and Latin-1, R8 atlas, kerning pairs, `?` fallback.
+- `BakeEnvironment` (`api/EnvironmentBake.hpp`, pure functions over float buffers): Radiance `.hdr` (8-bit images
+  refused) to a half-float cube with GGX-prefiltered mips, SH irradiance (9 coefficients) and the split-sum BRDF LUT.
+  The equirect is **Z-up**, cube faces are in world space in Vulkan's layer order and addressing.
+  `FloatToHalf`/`HalfToFloat` in `api/HalfFloat.hpp`.
+- Compressed textures (`api/CompressedTexture.hpp`): `TextureEncoding` (Color, Data, Normal), DX10-header DDS only
+  (`ParseDds`/`WriteDds`), and `MakeCompressedTexturePath(path, encoding)`: the one place a source image's packaged
+  sibling (`.bc7.dds`, `.bc7lin.dds`, `.bc5.dds`) is named.
+
+## Prefetching (`api/AssetPrefetch.hpp`)
+
+One process-wide, mutex-guarded store of meshes, textures and environments decoded ahead on any thread, keyed by
+`FS::MakeAssetKey`. `LoadMesh`, `TextureLoader` and `BakeEnvironment` take a prefetched entry first; an entry is taken
+once. `ClearPrefetched` drops the rest. Loads are safe to run concurrently through one file system.
+
+## Tests
+
+`ContentLoaderTest`: hermetic files written into a `TempDir`; glTF built in memory by `tests/test_gltf_builder.hpp`
+(`GltfTest::GltfBuilder`, also used by HedgehogEngineTest and ScriptingTest); a Radiance writer in `test_hdr_files.hpp`;
+`tests/data/Karla-Regular.ttf` found through `__FILE__`.

@@ -34,11 +34,35 @@ project the dev tree opens when none is named (`Editor.exe`, `--game-mode`, `--b
 | `benchmark.yaml` | The renderer benchmark: a 5×5 grid of DamagedHelmets with their imported material (`Editor.exe --benchmark`, see `PERFORMANCE.md`). |
 | `test.yaml` | A small mesh-and-material test scene. |
 
-Every scene here is played by ScriptingTest's `test_feature_test_scenes.cpp`: it loads, references only files that\r
-exist, plays 120 frames without an error or warning,
-and Stop restores it. A scene added to `Assets/Scenes` is covered with no change to the test.
+Every scene here is played by ScriptingTest's `test_feature_test_scenes.cpp`: it loads, references only files that
+exist, plays 120 frames without an error or warning, and Stop restores it. A scene added to `Assets/Scenes` is covered with no change to the test.
 
 Try the game flow with `Editor.exe --game-mode 600 GameFlowMenu.yaml` (PLAY with the mouse, or an arrow key and then Enter; Esc back, QUIT ends the run).
 Try one with `Binaries\windows-x86_64\Debug\Editor.exe --game-mode 600 Audio.yaml`, or open it in
 the editor from the Project panel. Third-party content here is listed in `THIRD_PARTY_NOTICES.md`
 at the repository root.
+
+## What the tests depend on
+
+ScriptingTest checks these log lines, so changing the script that writes one breaks a test:
+
+| Scene | Lines |
+|---|---|
+| `Audio.yaml` | `AudioMixDemo: Music bus at 0.5`, `AudioMixDemo: Music bus back at 1` |
+| `Saves.yaml` | the save on frame 30, the load on frame 60, the entity back where it was saved |
+| `Physics.yaml` | `PhysicsDemo: Ball entered the zone Zone`, `PhysicsDemo: ball landed on Floor`, `PhysicsDemo: the ray down hit StackTop`, `Paddle: pushed Crate` |
+| `Character.yaml` | `CharacterDemo: grounded on Floor`, `... entered the zone Zone`, `... jumped`, `CharacterDemo: pushed Crate` |
+| `Joints.yaml` | `JointsDemo: overlap found 3 links`, `JointsDemo: sphere cast hit Door`, `JointsDemo: door opened past 45 degrees` |
+| `Navigation.yaml` | `NavigationDemo: <name> arrived at Platform` for `Walker` and `Runner` |
+| `StateMachine.yaml` | `StateMachineDemo: <from> -> <to>` |
+| `AnimationAdvanced.yaml` | `AnimationDemo: blend at 1`, `... root moved 1 m`, `... hand on target` |
+| `Loading.yaml` | `LoadingScreen: Scenes/Pbr.yaml is loaded` |
+| `Lods.yaml` | `LodGrid: spawned 400 helmets` |
+
+Shipped scenes have **no `Version` key** (HedgehogEngineTest checks it): saving one from the editor adds it, so remove
+it again before committing. `Models/DamagedHelmet/DamagedHelmet_Material_MR.material` must stay exactly what
+importing the helmet writes (HedgehogEngineTest re-imports and compares).
+
+Physics scenes are Z-up. A joint to the world is written `ConnectedEntity: 18446744073709551615`
+(`ECS::INVALID_ENTITY`). `Navigation/Navigation.navmesh` must stay a bake of `Navigation.yaml`: HedgehogEngineTest
+checks it, and with `HH_REBAKE_NAVMESH` set writes it again.

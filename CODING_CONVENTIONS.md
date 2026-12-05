@@ -342,7 +342,7 @@ assert(m_EntityCount < MAX_ENTITIES && "Too many entities.");
 
 ### 9.2 Logging
 
-Use the `LOGERROR`, `LOGWARNING`, `LOGINFO`, `LOGVERBOSE` helpers from `Logger/Logger.hpp` for runtime diagnostics:
+Use the `LOGERROR`, `LOGWARNING`, `LOGINFO`, `LOGVERBOSE` helpers from `Logger/api/Logger.hpp` for runtime diagnostics:
 
 ```cpp
 LOGERROR("Wrong file path: ", meshComponent.m_MeshPath);
@@ -431,7 +431,7 @@ Separate each group with a blank line.
 #include "ScriptSystem.hpp"      // own header first
 
 #include "LuaHelpers.hpp"        // project headers
-#include "Logger/Logger.hpp"
+#include "Logger/api/Logger.hpp"
 
 #include "yaml-cpp/yaml.h"       // third-party
 
@@ -468,6 +468,17 @@ adds it to this table in the same PR.
 | ContentLoader | `ContentLoader` |
 | DialogueWindows | `DialogueWindows` |
 | Editor | `Editor` |
+| HedgehogAnimation | `HedgehogAnimation` |
+| HedgehogAudio | `HA` |
+| HedgehogInput | `HInput` |
+| HedgehogLuaDebug | `LuaDebug` |
+| HedgehogNavigation | `HN` |
+| HedgehogPhysics | `HP` |
+| HedgehogRuntime | `Runtime` |
+| HedgehogUI | `HUI` |
+| Profiler | `Profiling` |
+| RHIImGui | `RHIImGui` |
+| CookerCore / Cooker | `Cooker` |
 
 ### 11.2 Anonymous Namespaces
 
@@ -500,7 +511,9 @@ namespace
 
 ### 13.1 Component Registration
 
-All components **must** be registered with the ECS coordinator before use. Registrations happen in `Scene::InitScene()`.
+All components **must** be registered before use. Engine components are registered through EcsSerialization's
+`ComponentTypeRegistry`, from the one table in `RegisterEngineComponents`
+(`HedgehogEngine/HedgehogEngine/src/Context/EngineComponents.cpp`), in the order serializers write a scene.
 
 ### 13.2 System Signatures
 
@@ -521,7 +534,7 @@ auto& entities = someSystem->GetEntities();
 
 ### 13.4 Constants
 
-`MAX_ENTITIES` and `MAX_COMPONENTS` are `inline constexpr` values defined in `ECS/Entity.hpp`.
+`MAX_ENTITIES` and `MAX_COMPONENTS` are `inline constexpr` values defined in `ECS/api/Entity.hpp`.
 
 ---
 
