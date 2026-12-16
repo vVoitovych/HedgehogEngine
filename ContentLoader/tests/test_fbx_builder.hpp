@@ -232,14 +232,47 @@ namespace FbxTest
             }
         }
 
-        // Joins a node's material slots in the order they are added.
-        int64_t AddMaterial(const std::string& name, int64_t node)
+        // Joins a node's material slots in the order they are added. properties are the lines of its Properties70 (see
+        // Number and Color).
+        int64_t AddMaterial(const std::string& name, int64_t node, const std::string& properties = "",
+                            const std::string& shadingModel = "phong")
         {
             const int64_t id = NextId++;
             Objects += "Material: " + std::to_string(id) + ", \"Material::" + name +
-                       "\", \"\" {\nVersion: 102\nShadingModel: \"phong\"\nMultiLayer: 0\n}\n";
+                       "\", \"\" {\nVersion: 102\nShadingModel: \"" + shadingModel +
+                       "\"\nMultiLayer: 0\nProperties70:  {\n" + properties + "}\n}\n";
             Connect(id, node);
             return id;
+        }
+
+        // An image connected to each of a material's properties named.
+        void AddTexture(int64_t material, const std::vector<std::string>& properties, const std::string& relative,
+                        const std::string& absolute = "")
+        {
+            const int64_t id = NextId++;
+            Objects += "Texture: " + std::to_string(id) + ", \"Texture::Image\", \"\" {\nType: \"TextureVideoClip\"\nVersion: 202\n"
+                       "FileName: \"" + absolute + "\"\nRelativeFilename: \"" + relative + "\"\n}\n";
+            for (const std::string& property : properties)
+            {
+                ConnectProperty(id, material, property);
+            }
+        }
+
+        static std::string Number(const std::string& name, double value)
+        {
+            std::ostringstream text;
+            text << "P: \"" << name << "\", \"double\", \"Number\", \"\"," << value << "\n";
+            return text.str();
+        }
+
+        static std::string Integer(const std::string& name, int64_t value)
+        {
+            return "P: \"" + name + "\", \"int\", \"Integer\", \"\"," + std::to_string(value) + "\n";
+        }
+
+        static std::string Color(const std::string& name, float r, float g, float b)
+        {
+            return Property(name.c_str(), "\"Color\", \"\", \"A\"", HM::Vector3(r, g, b));
         }
 
         std::string Build() const
