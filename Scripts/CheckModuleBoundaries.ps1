@@ -18,6 +18,8 @@
 #   6. Recast and Detour stay inside HedgehogNavigation: only files under HedgehogNavigation/src/
 #      may include "Recast*.h" or "Detour*.h", so no public header and no other module ever names a
 #      Recast or Detour type.
+#   7. ufbx stays inside ContentLoader: only files under ContentLoader/src/ may include "ufbx.h", so
+#      no public header and no other module ever names a ufbx type.
 #
 # All rules match #include strings, never file-system paths: the path
 # HedgehogEngine/HedgehogCommon/... contains "HedgehogEngine/" and must not match rule 2.
@@ -55,6 +57,9 @@ $JoltForbidden      = @(
 )
 $NavigationForbidden = @(
     @{ Pattern = '(^|[/\\])(Recast|Detour)[A-Za-z]*\.h$'; Reason = 'only HedgehogNavigation/src/ may include Recast or Detour' }
+)
+$UfbxForbidden      = @(
+    @{ Pattern = '(^|[/\\])ufbx\.h$';                  Reason = 'only ContentLoader/src/ may include ufbx' }
 )
 $EngineForbidden    = @(
     @{ Pattern = '(^|[/\\])Lua[/\\]';                  Reason = 'the engine module must not include Lua' },
@@ -107,6 +112,7 @@ function Get-Violations([string]$root)
     $gameRoot     = Join-Path $root 'Game'
     $physicsSrc   = Join-Path (Join-Path $root 'HedgehogPhysics') 'src'
     $navigationSrc = Join-Path (Join-Path $root 'HedgehogNavigation') 'src'
+    $contentLoaderSrc = Join-Path (Join-Path $root 'ContentLoader') 'src'
     $violations   = New-Object System.Collections.Generic.List[string]
 
     $files = @(Get-ChildItem -LiteralPath $root -Recurse -File -ErrorAction SilentlyContinue |
@@ -125,6 +131,7 @@ function Get-Violations([string]$root)
         if ((Test-Under $file.FullName $runtimeRoot) -or (Test-Under $file.FullName $gameRoot)) { $rules += $RuntimeForbidden }
         if (-not (Test-Under $file.FullName $physicsSrc)) { $rules += $JoltForbidden }
         if (-not (Test-Under $file.FullName $navigationSrc)) { $rules += $NavigationForbidden }
+        if (-not (Test-Under $file.FullName $contentLoaderSrc)) { $rules += $UfbxForbidden }
 
         $lineNumber = 0
         foreach ($line in [IO.File]::ReadAllLines($file.FullName))
@@ -160,7 +167,7 @@ function Get-Violations([string]$root)
 function Invoke-SelfTest
 {
     $temp    = Join-Path ([IO.Path]::GetTempPath()) ('boundary_selftest_' + [Guid]::NewGuid().ToString('N'))
-    $modules = @('HedgehogEngine\HedgehogEngine', 'HedgehogEngine\HedgehogRenderer', 'Editor', 'HedgehogScripting', 'HedgehogRuntime', 'Game', 'HedgehogPhysics', 'HedgehogNavigation')
+    $modules = @('HedgehogEngine\HedgehogEngine', 'HedgehogEngine\HedgehogRenderer', 'Editor', 'HedgehogScripting', 'HedgehogRuntime', 'Game', 'HedgehogPhysics', 'HedgehogNavigation', 'ContentLoader')
     $cases   = @(
         @{ Module = 'HedgehogEngine\HedgehogEngine';   Include = 'ThirdParty/Lua/lua/lua.h' },
         @{ Module = 'HedgehogEngine\HedgehogEngine';   Include = 'lauxlib.h' },
@@ -175,7 +182,9 @@ function Invoke-SelfTest
         @{ Module = 'HedgehogPhysics\api';             Include = 'Jolt/Jolt.h' },
         @{ Module = 'HedgehogEngine\HedgehogEngine';   Include = 'Jolt/Physics/Body/Body.h' },
         @{ Module = 'HedgehogNavigation\api';          Include = 'Recast.h' },
-        @{ Module = 'HedgehogEngine\HedgehogEngine';   Include = 'DetourNavMeshQuery.h' }
+        @{ Module = 'HedgehogEngine\HedgehogEngine';   Include = 'DetourNavMeshQuery.h' },
+        @{ Module = 'ContentLoader\api';               Include = 'ufbx.h' },
+        @{ Module = 'HedgehogEngine\HedgehogEngine';   Include = 'ThirdParty/ufbx/ufbx/ufbx.h' }
     )
     $failures = 0
     try
@@ -205,6 +214,13 @@ function Invoke-SelfTest
             New-Item -ItemType Directory -Force -Path (Join-Path (Join-Path $temp 'HedgehogNavigation') $folder) | Out-Null
         }
         Set-Content -LiteralPath (Join-Path (Join-Path (Join-Path $temp 'HedgehogNavigation') 'src') 'Build.cpp') -Value "#include `"Recast.h`"`r`n#include `"DetourNavMesh.h`"" -Encoding Ascii
+
+        # ContentLoader's src/ may include ufbx; its api/ may not.
+        foreach ($folder in @('src', 'api'))
+        {
+            New-Item -ItemType Directory -Force -Path (Join-Path (Join-Path $temp 'ContentLoader') $folder) | Out-Null
+        }
+        Set-Content -LiteralPath (Join-Path (Join-Path (Join-Path $temp 'ContentLoader') 'src') 'Fbx.cpp') -Value '#include "ufbx.h"' -Encoding Ascii
 
         $clean = Get-Violations $temp
         if ($clean.Violations.Count -ne 0)

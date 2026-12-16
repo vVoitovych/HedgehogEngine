@@ -21,6 +21,7 @@ library names are in `Dependencies.lua` (`IncludeDir.*`).
 | Jolt Physics | v5.6.0 (e77f1755) | static lib, compute backends and shaders left out; only HedgehogPhysics' `src/` includes it |
 | Recast & Detour | 6dc1667 (1.6.0) | `RecastNavigation` static lib (Recast and Detour sources only); only HedgehogNavigation's `src/` |
 | meshoptimizer | v1.3 (9e1f07b1) | static lib from `src/*.cpp`; linked by ContentLoader (mesh LODs) |
+| ufbx | v0.25.0 (29903ab5) | FBX reader, one C static lib from `ufbx/ufbx.c`; only ContentLoader's `src/` includes `ufbx.h` |
 | bc7enc | f66c2e4 | BC7/BC4/BC5 encoder; CookerCore and CookerTest only, so the game never holds it |
 | Vulkan | `ThirdParty/vulkan/` | headers (Volk, VMA under `Include/`) and the import lib vendored; validation layers come from the installed Vulkan SDK |
 | TinyObjectLoader | | OBJ loading in ContentLoader |

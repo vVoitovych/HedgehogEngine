@@ -5,6 +5,7 @@ materials from glTF, HDR environments and their bake, DDS compressed textures, m
 (`api/Loaded*.hpp`) so header-only users (HedgehogUI, HedgehogAnimation) need no link. Every loader takes an
 `FS::FileSystemManager` and a path under `assets://` unless it names a mount, and logs once and returns nullopt on
 failure.
+Only `src/` includes `ufbx.h` (boundary rule 7), so no `api/` header names a ufbx type.
 
 ## Meshes
 
