@@ -52,6 +52,10 @@ namespace ContentLoader
     // shear that one scaled unevenly gives a turned joint.
     ufbx_transform JointLocalTransform(const FbxSkeleton& skeleton, size_t joint);
 
+    // A joint's matrix taken apart. rotation is the product of the rotations that made it, used when a zero scale
+    // leaves none to be read from the matrix.
+    ufbx_transform ToJointTransform(const ufbx_matrix& matrix, const ufbx_quat& rotation);
+
     HM::Vector3    ToVector3(const ufbx_vec3& v);
     HM::Quaternion ToQuaternion(const ufbx_quat& q);
 

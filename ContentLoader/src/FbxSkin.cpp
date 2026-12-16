@@ -88,16 +88,16 @@ namespace ContentLoader
             return joints;
         }
 
-        // A node scaled to nothing has no way back from its space. Measured
-        // against the axes' own lengths, since a turned node leaves a rounding
-        // error rather than zero.
-        bool IsInvertible(const ufbx_matrix &matrix) {
-          ufbx_real size = 1.0f;
-          for (const ufbx_vec3 &axis :
-               {matrix.cols[0], matrix.cols[1], matrix.cols[2]}) {
-            size *= std::hypot(axis.x, axis.y, axis.z);
-          }
-          return std::abs(ufbx_matrix_determinant(&matrix)) > size * 1e-9;
+        // A node scaled to nothing has no way back from its space. Measured against the axes' own lengths, since a turned
+        // node leaves a rounding error rather than zero.
+        bool IsInvertible(const ufbx_matrix& matrix)
+        {
+            ufbx_real size = 1.0f;
+            for (const ufbx_vec3& axis : { matrix.cols[0], matrix.cols[1], matrix.cols[2] })
+            {
+                size *= std::hypot(axis.x, axis.y, axis.z);
+            }
+            return std::abs(ufbx_matrix_determinant(&matrix)) > size * 1e-9;
         }
 
         // Where a skinned mesh goes so that its skin fits the joints that have a bind pose already: the best of its own
@@ -134,24 +134,20 @@ namespace ContentLoader
                 {
                     continue;
                 }
-                if (++tried > MAX_CANDIDATES) {
-                  break;
+                if (++tried > MAX_CANDIDATES)
+                {
+                    break;
                 }
-                const ufbx_matrix meshToGeometry =
-                    ufbx_matrix_invert(&candidate);
-                const size_t fit = std::ranges::count_if(
-                    shared, [&](const ufbx_skin_cluster *cluster) {
-                      const ufbx_matrix inverseBind = ufbx_matrix_mul(
-                          &cluster->geometry_to_bone, &meshToGeometry);
-                      return IsNear(
-                          skeleton
-                              .InverseBind[skeleton.JointOfNode
-                                               [cluster->bone_node->typed_id]],
-                          inverseBind);
-                    });
-                if (!best || fit > bestFit) {
-                  best = candidate;
-                  bestFit = fit;
+                const ufbx_matrix meshToGeometry = ufbx_matrix_invert(&candidate);
+                const size_t      fit            = std::ranges::count_if(shared, [&](const ufbx_skin_cluster* cluster)
+                {
+                    const ufbx_matrix inverseBind = ufbx_matrix_mul(&cluster->geometry_to_bone, &meshToGeometry);
+                    return IsNear(skeleton.InverseBind[skeleton.JointOfNode[cluster->bone_node->typed_id]], inverseBind);
+                });
+                if (!best || fit > bestFit)
+                {
+                    best    = candidate;
+                    bestFit = fit;
                 }
                 if (fit == shared.size())
                 {
@@ -308,7 +304,26 @@ namespace ContentLoader
     ufbx_transform JointLocalTransform(const FbxSkeleton& skeleton, size_t joint)
     {
         const ufbx_node& node = *skeleton.Nodes[joint];
-        return skeleton.Parents[joint] >= 0 ? node.local_transform : ufbx_matrix_to_transform(&node.node_to_world);
+        if (skeleton.Parents[joint] >= 0)
+        {
+            return node.local_transform;
+        }
+        ufbx_quat rotation = node.local_transform.rotation;
+        for (const ufbx_node* above = node.parent; above != nullptr; above = above->parent)
+        {
+            rotation = ufbx_quat_mul(above->local_transform.rotation, rotation);
+        }
+        return ToJointTransform(node.node_to_world, rotation);
+    }
+
+    ufbx_transform ToJointTransform(const ufbx_matrix& matrix, const ufbx_quat& rotation)
+    {
+        ufbx_transform transform = ufbx_matrix_to_transform(&matrix);
+        if (!IsInvertible(matrix))
+        {
+            transform.rotation = rotation;
+        }
+        return transform;
     }
 
     LoadedSkin ToLoadedSkin(const FbxSkeleton& skeleton)

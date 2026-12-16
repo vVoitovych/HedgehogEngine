@@ -154,7 +154,7 @@ textures stay images.
 | Supported | Read by | Notes |
 |-----------|---------|-------|
 | glTF 2.0 skeletal animation | tinygltf (`ContentLoader/src/GltfAnimationLoader.cpp`) | Translation, rotation and scale channels on the skin's joints; clips live in their mesh's file (section 1.2) |
-| FBX skeletal animation | ufbx (`ContentLoader/src/FbxAnimationLoader.cpp`) | One clip per animation stack, on the skin's joints; curves of any kind are sampled 30 times a second and reduced to linear keys. Blend shape and property animation is ignored |
+| FBX skeletal animation | ufbx (`ContentLoader/src/FbxAnimationLoader.cpp`) | One clip per animation stack, on the skin's joints; curves of any kind are sampled 30 times a second and reduced to linear keys. A curve holds its ends: one set to repeat plays once. Blend shape and property animation is ignored |
 
 | Wanted | Library | Licence | Priority | Cost | Why |
 |--------|---------|---------|----------|------|-----|

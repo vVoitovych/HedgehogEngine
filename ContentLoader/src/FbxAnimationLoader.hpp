@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace ContentLoader {
-[[nodiscard]] std::optional<std::vector<LoadedAnimationClip>>
-LoadFbxAnimations(const std::string &path);
+namespace ContentLoader
+{
+    [[nodiscard]] std::optional<std::vector<LoadedAnimationClip>> LoadFbxAnimations(const std::string& path);
 }
