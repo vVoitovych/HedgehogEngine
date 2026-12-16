@@ -106,6 +106,7 @@ TEST_CASE("The depth prepass and shadow builders record into their graph targets
         REQUIRE(info.DepthAttachment.has_value());
         CHECK(info.DepthAttachment->Texture != nullptr);
         CHECK(info.DepthAttachment->LoadOp == RHI::LoadOp::Clear);
+        CHECK_FALSE(info.DepthAttachment->ReadOnly);
         CHECK(info.ColorAttachments.empty());
     }
 
@@ -272,6 +273,7 @@ TEST_CASE("The forward pass records lit draws into its colour target against the
     CHECK(lit.ColorAttachments[0].LoadOp == RHI::LoadOp::Clear);
     REQUIRE(lit.DepthAttachment.has_value());
     CHECK(lit.DepthAttachment->LoadOp == RHI::LoadOp::Load); // reads the prepass depth
+    CHECK(lit.DepthAttachment->ReadOnly);
     CHECK(lit.DepthAttachment->Texture == cmd.Renderings[0].DepthAttachment->Texture);
 
     CHECK(services.ForwardViewUploads == 1);
@@ -459,6 +461,7 @@ TEST_CASE("The Gizmo pass draws the frame's debug lines in one draw, and nothing
         CHECK(info.ColorAttachments[0].LoadOp == RHI::LoadOp::Load); // over the lit scene
         REQUIRE(info.DepthAttachment.has_value());
         CHECK(info.DepthAttachment->LoadOp == RHI::LoadOp::Load);
+        CHECK(info.DepthAttachment->ReadOnly);
         CHECK(info.DepthAttachment->Texture == cmd.Renderings[0].DepthAttachment->Texture);
         CHECK(cmd.BoundPipelines.back() == &services.GetPipeline(EnginePipeline::DebugLines));
         CHECK(cmd.DrawnVertexCounts == std::vector<uint32_t>{ 6 });

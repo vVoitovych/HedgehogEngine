@@ -17,8 +17,8 @@ class IRHIDescriptorSet;
 class IRHIQueryPool;
 
 // One attachment for BeginRendering (Vulkan 1.3 dynamic rendering): a texture view plus its
-// load/store/clear behaviour. The caller transitions Texture into RenderTarget / DepthWrite with
-// Barrier() beforehand.
+// load/store/clear behaviour. The caller transitions Texture into RenderTarget / DepthWrite (DepthRead
+// when ReadOnly) with Barrier() beforehand.
 struct RenderingAttachment
 {
     const IRHITexture* Texture = nullptr;

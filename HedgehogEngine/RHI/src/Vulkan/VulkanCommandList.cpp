@@ -96,6 +96,7 @@ void VulkanCommandList::BeginRendering(const RenderingInfo& renderingInfo)
     for (const auto& attachment : renderingInfo.ColorAttachments)
     {
         assert(attachment.Texture && "RenderingAttachment::Texture must not be null.");
+        assert(!attachment.ReadOnly && "Only a depth attachment can be read-only.");
         colorAttachments.push_back(
             ToVkRenderingAttachmentInfo(attachment, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL));
     }

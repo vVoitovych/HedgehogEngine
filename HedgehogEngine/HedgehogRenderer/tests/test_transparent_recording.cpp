@@ -137,6 +137,7 @@ TEST_CASE("ForwardTransparent - blends its instances over the HDR target in orde
     CHECK(cmd.Renderings[0].ColorAttachments[0].LoadOp == RHI::LoadOp::Load);
     REQUIRE(cmd.Renderings[0].DepthAttachment.has_value());
     CHECK(cmd.Renderings[0].DepthAttachment->Texture == &scene.Depth);
+    CHECK(cmd.Renderings[0].DepthAttachment->ReadOnly);
 
     const std::vector<std::string> expected = {
         "begin", "pipeline", "vertex 4", "index", "set 0", "set 2", "set 3",

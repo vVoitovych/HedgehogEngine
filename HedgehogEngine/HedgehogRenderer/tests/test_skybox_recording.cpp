@@ -112,6 +112,7 @@ TEST_CASE("Skybox - one fullscreen triangle of the radiance cube over the HDR ta
     REQUIRE(info.DepthAttachment.has_value());
     CHECK(info.DepthAttachment->Texture == &targets.Depth);
     CHECK(info.DepthAttachment->LoadOp == RHI::LoadOp::Load);
+    CHECK(info.DepthAttachment->ReadOnly);
 
     REQUIRE(cmd.PushedData.size() == 1);
     REQUIRE(cmd.PushedData[0].size() == sizeof(SkyboxPushConstants));

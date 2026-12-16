@@ -158,6 +158,7 @@ TEST_CASE("Particles - each emitter one indirect draw from its slot row, with it
     CHECK(cmd.Renderings[0].ColorAttachments[0].LoadOp == RHI::LoadOp::Load);
     REQUIRE(cmd.Renderings[0].DepthAttachment.has_value());
     CHECK(cmd.Renderings[0].DepthAttachment->Texture == &view.Depth);
+    CHECK(cmd.Renderings[0].DepthAttachment->ReadOnly);
 
     // The buffers the simulation wrote are read: the states and alive list by the sort and the vertex
     // shader, the slot rows by the sort and then as draw arguments; the sort list is written by the
