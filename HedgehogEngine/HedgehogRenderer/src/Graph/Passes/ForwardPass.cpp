@@ -29,9 +29,9 @@ namespace Renderer
             colorAttachment.Clear.Color = { 0.0f, 0.0f, 0.0f, 1.0f };
 
             RHI::RenderingAttachment depthAttachment;
-            depthAttachment.Texture = &depth;
-            depthAttachment.LoadOp  = RHI::LoadOp::Load;
-            depthAttachment.StoreOp = RHI::StoreOp::Store;
+            depthAttachment.Texture  = &depth;
+            depthAttachment.LoadOp   = RHI::LoadOp::Load;
+            depthAttachment.ReadOnly = true;
 
             RHI::RenderingInfo info;
             info.ColorAttachments = { colorAttachment };

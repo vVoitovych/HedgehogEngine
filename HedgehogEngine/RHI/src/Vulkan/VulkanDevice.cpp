@@ -333,12 +333,7 @@ void VulkanDevice::CreateLogicalDevice()
     createInfo.pQueueCreateInfos       = queueCreateInfos.data();
     createInfo.enabledExtensionCount   = static_cast<uint32_t>(m_DeviceExtensions.size());
     createInfo.ppEnabledExtensionNames = m_DeviceExtensions.data();
-
-    if (ENABLE_VALIDATION_LAYERS)
-    {
-        createInfo.enabledLayerCount   = static_cast<uint32_t>(m_ValidationLayers.size());
-        createInfo.ppEnabledLayerNames = m_ValidationLayers.data();
-    }
+    // No layers here: device layers are obsolete, and the instance's cover the device.
 
     VkResult result = vkCreateDevice(m_PhysicalDevice, &createInfo, nullptr, &m_Device);
     assert(result == VK_SUCCESS && "Failed to create logical device.");

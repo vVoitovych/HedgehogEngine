@@ -123,9 +123,9 @@ namespace Renderer
             colorAttachment.LoadOp  = RHI::LoadOp::Load;
             colorAttachment.StoreOp = RHI::StoreOp::Store;
             RHI::RenderingAttachment depthAttachment;
-            depthAttachment.Texture = &depth;
-            depthAttachment.LoadOp  = RHI::LoadOp::Load;
-            depthAttachment.StoreOp = RHI::StoreOp::Store;
+            depthAttachment.Texture  = &depth;
+            depthAttachment.LoadOp   = RHI::LoadOp::Load;
+            depthAttachment.ReadOnly = true;
             RHI::RenderingInfo info;
             info.ColorAttachments = { colorAttachment };
             info.DepthAttachment  = depthAttachment;

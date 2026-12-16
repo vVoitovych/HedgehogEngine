@@ -82,12 +82,26 @@ namespace Renderer
             slot.Cmd            = device.CreateCommandList();
             slot.Fence          = device.CreateFence(/*signaled=*/true);
             slot.ImageAvailable = device.CreateSemaphore();
-            slot.RenderFinished = device.CreateSemaphore();
         }
+        CreateRenderFinishedSemaphores();
     }
 
     // The owner waits for the device to go idle first, as for every other GPU resource.
     FrameRenderer::~FrameRenderer() = default;
+
+    void FrameRenderer::NotifySwapchainResized()
+    {
+        m_Targets.NotifySwapchainResized();
+        CreateRenderFinishedSemaphores();
+    }
+
+    void FrameRenderer::CreateRenderFinishedSemaphores()
+    {
+        while (m_RenderFinished.size() < m_Swapchain.GetImageCount())
+        {
+            m_RenderFinished.push_back(m_Device.CreateSemaphore());
+        }
+    }
 
     void FrameRenderer::WaitForFrameSlot()
     {
@@ -641,8 +655,9 @@ namespace Renderer
         if (m_FrameTimestamps)
             cmd.WriteTimestamp(*m_FrameTimestamps, TIMESTAMPS_PER_SLOT * m_SlotIndex + 1);
         cmd.End();
-        m_Device.SubmitCommandList(cmd, { slot.ImageAvailable.get() }, { slot.RenderFinished.get() }, slot.Fence.get());
-        m_Swapchain.Present(imageIndex, *slot.RenderFinished);
+        RHI::IRHISemaphore& renderFinished = *m_RenderFinished[imageIndex];
+        m_Device.SubmitCommandList(cmd, { slot.ImageAvailable.get() }, { &renderFinished }, slot.Fence.get());
+        m_Swapchain.Present(imageIndex, renderFinished);
     }
 
     bool FrameRenderer::Presents(const View& view)

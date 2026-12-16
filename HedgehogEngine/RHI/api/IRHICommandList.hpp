@@ -25,6 +25,9 @@ struct RenderingAttachment
     RHI::LoadOp         LoadOp  = RHI::LoadOp::Load;
     RHI::StoreOp         StoreOp = RHI::StoreOp::Store;
     ClearValue            Clear   = {};
+    // Depth only: tested against but never written. The texture must be in ResourceState::DepthRead,
+    // LoadOp must be Load, StoreOp is ignored and the pipelines bound must not write depth.
+    bool                  ReadOnly = false;
 };
 
 struct RenderingInfo
