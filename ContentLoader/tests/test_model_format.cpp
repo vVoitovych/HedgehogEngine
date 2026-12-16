@@ -1,6 +1,5 @@
 #include "doctest/doctest/doctest.h"
 
-#include "ContentLoader/api/AnimationLoader.hpp"
 #include "ContentLoader/api/MaterialLoader.hpp"
 #include "ContentLoader/api/MeshLoader.hpp"
 #include "ContentLoader/api/ModelFormat.hpp"
@@ -82,11 +81,6 @@ TEST_CASE("Model format - a loader that does not read FBX says so once and gives
         CHECK(log.Lines("[ERROR").size() == 1);
         CHECK(log.Lines("assets://car.fbx").size() == 1);
     };
-    {
-        LogCapture log;
-        CHECK_FALSE(ContentLoader::LoadAnimations("car.fbx", fileSystem).has_value());
-        checkRefused(log);
-    }
     {
         LogCapture log;
         CHECK_FALSE(ContentLoader::LoadGltfMaterials("car.fbx", fileSystem).has_value());

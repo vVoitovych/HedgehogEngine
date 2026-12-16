@@ -312,9 +312,10 @@ TEST_CASE("FBX skin - two meshes that bind their bones at different distances ke
     FbxBuilder                    builder;
     const int64_t                 root  = builder.AddNode("Root");
     const int64_t                 tip   = builder.AddNode("Tip", At(0.0f, 1.0f, 0.0f), root);
-    const std::vector<FbxCluster> bind  = { { root, { 0, 1, 2 }, { 1, 1, 1 } }, { tip, { 3, 4, 5 }, { 1, 1, 1 } } };
-    std::vector<FbxCluster>       other = bind;
-    other[1].BindToWorld                = HM::Matrix4x4::GetTranslation(0.0f, 3.0f, 0.0f);
+    const std::vector<FbxCluster> bind = { { tip, { 3, 4, 5 }, { 1, 1, 1 } }, { root, { 0, 1, 2 }, { 1, 1, 1 } } };
+    // The one that moved comes first: the mesh still goes where the other joint and its own node have it.
+    std::vector<FbxCluster> other = bind;
+    other[0].BindToWorld          = HM::Matrix4x4::GetTranslation(0.0f, 3.0f, 0.0f);
     const int64_t first                 = builder.AddMesh(Strip(1.0f));
     const int64_t second                = builder.AddMesh(Strip(1.0f));
     builder.AddSkin(first, builder.AddMeshNode("First", first), bind);
@@ -325,10 +326,100 @@ TEST_CASE("FBX skin - two meshes that bind their bones at different distances ke
     {
         LogCapture log;
         mesh     = Load(builder);
-        warnings = log.Lines("differently in two meshes").size();
+        warnings = log.Lines("in two ways").size();
     }
     REQUIRE(mesh.has_value());
     CHECK(warnings == 1);
     REQUIRE(mesh->Skin.has_value());
     CheckIdentity(PaletteOf(*mesh->Skin));
+}
+
+TEST_CASE("FBX skin - a bone whose child ignores its scale keeps its name and the child")
+{
+    FbxBuilder   builder;
+    FbxTransform scaled;
+    scaled.Scale          = HM::Vector3(2.0f, 2.0f, 2.0f);
+    const int64_t arm     = builder.AddNode("Arm", scaled);
+    FbxTransform  child   = At(0.0f, 1.0f, 0.0f);
+    child.InheritType     = 2;
+    const int64_t hand    = builder.AddNode("Hand", child, arm);
+    const int64_t strip   = builder.AddMesh(Strip(1.0f));
+    // The child's place is scaled, the child itself is not.
+    builder.AddSkin(strip, builder.AddMeshNode("Strip", strip),
+                    { { arm, { 0, 1, 2, 3 }, { 1, 1, 1, 1 } },
+                      { hand, { 4, 5 }, { 1, 1 }, HM::Matrix4x4::GetTranslation(0.0f, 2.0f, 0.0f) } });
+
+    const auto mesh = Load(builder);
+    REQUIRE(mesh.has_value());
+    REQUIRE(mesh->Skin.has_value());
+    const auto& joints = mesh->Skin->Joints;
+    REQUIRE(joints.size() == 3);
+    CHECK(joints[0].Name == "Arm");
+    CHECK(joints[0].Parent == -1);
+    CHECK(joints[1].Name == "Arm (scale)");
+    CHECK(joints[1].Parent == 0);
+    CHECK(joints[2].Name == "Hand");
+    CHECK(joints[2].Parent == 0);
+    CheckIdentity(PaletteOf(*mesh->Skin));
+}
+
+TEST_CASE("FBX skin - a mesh or a bone scaled to nothing does not take the others with it")
+{
+    FbxBuilder               builder;
+    const std::vector<int>   all = { 0, 1, 2, 3, 4, 5 };
+    const std::vector<float> full(6, 1.0f);
+    const int64_t            root = builder.AddNode("Root");
+    FbxTransform             nothing;
+    nothing.Scale           = HM::Vector3(0.0f, 0.0f, 0.0f);
+    const int64_t hidden    = builder.AddNode("Hidden", nothing, root);
+    const int64_t tip       = builder.AddNode("Tip", {}, hidden);
+    const int64_t first     = builder.AddMesh(Strip(1.0f));
+    const int64_t second    = builder.AddMesh(Strip(1.0f));
+    builder.AddSkin(first, builder.AddMeshNode("First", first, nothing), { { root, all, full } });
+    builder.AddSkin(second, builder.AddMeshNode("Second", second, At(10.0f, 0.0f, 0.0f)),
+                    { { root, all, full }, { tip, {}, {}, HM::Matrix4x4::GetIdentity() } });
+    // Carried by the bone between the two, which is scaled to nothing in the file.
+    builder.AddMeshNode("Carried", builder.AddMesh(Box(HM::Vector3(1.0f, 1.0f, 1.0f))), At(20.0f, 0.0f, 0.0f), hidden);
+
+    const auto mesh = Load(builder);
+    REQUIRE(mesh.has_value());
+    REQUIRE(mesh->Skin.has_value());
+    REQUIRE(mesh->Skin->Joints.size() == 3);
+    const size_t top = VertexAt(*mesh, HM::Vector3(10.0f, 2.0f, 0.0f));
+    CHECK(Near(Skinned(*mesh, PaletteOf(*mesh->Skin), top), HM::Vector3(10.0f, 2.0f, 0.0f)));
+    CHECK(mesh->Joints[VertexAt(*mesh, HM::Vector3(21.0f, 1.0f, 1.0f))][0] == 1);
+}
+
+TEST_CASE("FBX skin - a Z-up and a left-handed file keep their bind pose")
+{
+    for (const bool leftHanded : { false, true })
+    {
+        CAPTURE(leftHanded);
+        FbxBuilder builder;
+        builder.UnitScale = 1.0;
+        if (leftHanded)
+        {
+            builder.CoordAxisSign = -1;
+        }
+        else
+        {
+            builder.UpAxis        = 2;
+            builder.FrontAxis     = 1;
+            builder.FrontAxisSign = -1;
+        }
+        FbxTransform hip      = At(100.0f, 0.0f, 0.0f);
+        hip.RotationDegrees   = HM::Vector3(0.0f, 0.0f, 30.0f);
+        const int64_t root    = builder.AddNode("Root", hip);
+        const int64_t tip     = builder.AddNode("Tip", At(0.0f, 100.0f, 50.0f), root);
+        const int64_t strip   = builder.AddMesh(Strip(100.0f));
+        builder.AddSkin(strip, builder.AddMeshNode("Strip", strip, At(0.0f, 0.0f, 30.0f)),
+                        { { root, { 0, 1, 2, 3 }, { 1, 1, 1, 1 } }, { tip, { 4, 5 }, { 1, 1 } } });
+
+        const auto mesh = Load(builder);
+        REQUIRE(mesh.has_value());
+        REQUIRE(mesh->Skin.has_value());
+        REQUIRE(mesh->Skin->Joints.size() == 2);
+        CheckIdentity(PaletteOf(*mesh->Skin));
+        (void)VertexAt(*mesh, leftHanded ? HM::Vector3(-1.0f, 2.0f, 0.3f) : HM::Vector3(1.0f, 0.3f, -2.0f));
+    }
 }

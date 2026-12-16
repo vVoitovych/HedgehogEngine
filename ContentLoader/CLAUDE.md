@@ -24,8 +24,9 @@ in any case; never compare extensions by hand. Only `src/GltfModel` then tells `
   its `geometry_to_world`, reversing the winding of a mirrored one.
 - FBX skins: `src/FbxSkin` (`FindFbxSkeleton`) is the one place FBX joints are found and ordered. All skins of a file
   share one skeleton: the bound nodes and those between them. Nodes above the topmost joints are folded into those
-  joints' transforms. A second skinned mesh is placed by the joints it shares, a mesh without a skin by the joint above
-  it. The strongest four weights count, blended linearly.
+  joints' transforms. A later skinned mesh is placed to fit the joints it shares, a mesh without a skin by the joint above
+  it, else joint 0. ufbx splits a bone whose children ignore its scale (Maya's scale compensation) in two joints, the
+  second named `<bone> (scale)`; that depends on its scale curves, so animation is always parsed. The strongest four weights count, blended linearly.
 - `LoadAnimations`: clips on the same joint indices as `LoadMesh`'s skin; CUBICSPLINE keeps value keys as Linear.
 - `LoadGltfMaterials`: factors, alpha mode, cutoff, double-sidedness and map paths resolved next to the file, without
   decoding images. Embedded images are skipped with a warning.

@@ -51,6 +51,8 @@ namespace FbxTest
         HM::Vector3 Scale                = HM::Vector3(1.0f, 1.0f, 1.0f);
         HM::Vector3 GeometricTranslation = HM::Vector3(0.0f, 0.0f, 0.0f);
         HM::Vector3 GeometricScale       = HM::Vector3(1.0f, 1.0f, 1.0f);
+        // 2 ignores the parent's own scale, as Maya's joints do; FbxBuilder::World does not know it.
+        int InheritType = 1;
     };
 
     // One bone of a skin: its pull on the mesh's vertices, and where it was when they were bound, by default where its
@@ -148,6 +150,7 @@ namespace FbxTest
                        Property("Lcl Scaling", "\"Lcl Scaling\", \"\", \"A\"", transform.Scale) +
                        Property("GeometricTranslation", "\"Vector3D\", \"Vector\", \"\"", transform.GeometricTranslation) +
                        Property("GeometricScaling", "\"Vector3D\", \"Vector\", \"\"", transform.GeometricScale) +
+                       "P: \"InheritType\", \"enum\", \"\", \"\"," + std::to_string(transform.InheritType) + "\n" +
                        "}\n}\n";
             Connect(id, parent);
             return id;

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 namespace ContentLoader
 {
@@ -19,6 +20,12 @@ namespace ContentLoader
         HM::Vector3 ToVector3(const ufbx_vec3& v)
         {
             return HM::Vector3(static_cast<float>(v.x), static_cast<float>(v.y), static_cast<float>(v.z));
+        }
+
+        std::string JointName(const ufbx_node& node)
+        {
+            return node.is_scale_helper ? JointName(*node.parent) + " (scale)"
+                                        : std::string(node.name.data, node.name.length);
         }
 
         // Both store columns.
@@ -61,7 +68,14 @@ namespace ContentLoader
                 }
                 for (const ufbx_skin_cluster* cluster : skin->clusters)
                 {
-                    joints[cluster->bone_node->typed_id] = true;
+                    const ufbx_node& bone = *cluster->bone_node;
+                    joints[bone.typed_id] = true;
+                    // ufbx splits a bone whose children ignore its scale in two, and binds skins to the helper node
+                    // that has the scale. The bone itself has the name, the motion and those children.
+                    if (bone.is_scale_helper)
+                    {
+                        joints[bone.parent->typed_id] = true;
+                    }
                 }
             }
 
@@ -86,10 +100,70 @@ namespace ContentLoader
             return joints;
         }
 
-        // Sets each bound joint's inverse bind from the first mesh that has it, and places the later meshes by it.
+        // A node scaled to nothing has no way back from its space.
+        bool IsInvertible(const ufbx_matrix& matrix) { return std::abs(ufbx_matrix_determinant(&matrix)) > 1e-30; }
+
+        // Where a skinned mesh goes so that its skin fits the joints that have a bind pose already: the best of its own
+        // node's place and those its shared joints give. Nothing when no place can be inverted.
+        std::optional<ufbx_matrix> PlaceSkinnedMesh(const ufbx_node& node, const ufbx_skin_deformer& skin,
+                                                    const FbxSkeleton& skeleton, const std::vector<bool>& bound)
+        {
+            // Trying them all is quadratic, and in a sound file the first fits every joint.
+            constexpr size_t MAX_CANDIDATES = 16;
+
+            std::vector<const ufbx_skin_cluster*> shared;
+            std::vector<ufbx_matrix>              candidates = { node.geometry_to_world };
+            for (const ufbx_skin_cluster* cluster : skin.clusters)
+            {
+                const int32_t joint = skeleton.JointOfNode[cluster->bone_node->typed_id];
+                if (bound[joint] && IsInvertible(cluster->geometry_to_bone))
+                {
+                    const ufbx_matrix jointToMesh = ufbx_matrix_invert(&skeleton.InverseBind[joint]);
+                    shared.push_back(cluster);
+                    candidates.push_back(ufbx_matrix_mul(&jointToMesh, &cluster->geometry_to_bone));
+                }
+            }
+            for (const ufbx_skin_cluster* cluster : skin.clusters)
+            {
+                candidates.push_back(cluster->geometry_to_world);
+            }
+
+            std::optional<ufbx_matrix> best;
+            size_t                     bestFit = 0;
+            size_t                     tried   = 0;
+            for (const ufbx_matrix& candidate : candidates)
+            {
+                if (!IsInvertible(candidate))
+                {
+                    continue;
+                }
+                if (++tried > MAX_CANDIDATES)
+                {
+                    break;
+                }
+                const ufbx_matrix meshToGeometry = ufbx_matrix_invert(&candidate);
+                const size_t      fit            = std::ranges::count_if(shared, [&](const ufbx_skin_cluster* cluster)
+                {
+                    const ufbx_matrix inverseBind = ufbx_matrix_mul(&cluster->geometry_to_bone, &meshToGeometry);
+                    return IsNear(skeleton.InverseBind[skeleton.JointOfNode[cluster->bone_node->typed_id]], inverseBind);
+                });
+                if (!best || fit > bestFit)
+                {
+                    best    = candidate;
+                    bestFit = fit;
+                }
+                if (fit == shared.size())
+                {
+                    break;
+                }
+            }
+            return best;
+        }
+
+        // Sets each bound joint's inverse bind from the first mesh that has it, and places the meshes by them.
         void BindSkins(const ufbx_scene& scene, const std::string& path, FbxSkeleton& skeleton)
         {
-            std::vector<bool> seen(skeleton.Nodes.size(), false);
+            std::vector<bool> bound(skeleton.Nodes.size(), false);
             bool              warned = false;
             for (const ufbx_node* node : scene.nodes)
             {
@@ -98,36 +172,37 @@ namespace ContentLoader
                 {
                     continue;
                 }
-                for (const ufbx_skin_cluster* cluster : skin->clusters)
+                const std::optional<ufbx_matrix> geometryToMesh = PlaceSkinnedMesh(*node, *skin, skeleton, bound);
+                if (!geometryToMesh)
                 {
-                    const auto joint = static_cast<size_t>(skeleton.JointOfNode[cluster->bone_node->typed_id]);
-                    if (seen[joint])
-                    {
-                        const ufbx_matrix jointToMesh = ufbx_matrix_invert(&skeleton.InverseBind[joint]);
-                        skeleton.GeometryToMesh[node->typed_id] = ufbx_matrix_mul(&jointToMesh, &cluster->geometry_to_bone);
-                        break;
-                    }
+                    continue;
                 }
-                const ufbx_matrix meshToGeometry = ufbx_matrix_invert(&skeleton.GeometryToMesh[node->typed_id]);
+                skeleton.GeometryToMesh[node->typed_id] = *geometryToMesh;
+                const ufbx_matrix meshToGeometry        = ufbx_matrix_invert(&*geometryToMesh);
                 for (const ufbx_skin_cluster* cluster : skin->clusters)
                 {
-                    const auto        joint = static_cast<size_t>(skeleton.JointOfNode[cluster->bone_node->typed_id]);
-                    const ufbx_matrix inverseBind = ufbx_matrix_mul(&cluster->geometry_to_bone, &meshToGeometry);
-                    if (!seen[joint])
+                    if (!IsInvertible(cluster->geometry_to_bone))
                     {
-                        seen[joint]                 = true;
+                        continue;
+                    }
+                    const int32_t     joint       = skeleton.JointOfNode[cluster->bone_node->typed_id];
+                    const ufbx_matrix inverseBind = ufbx_matrix_mul(&cluster->geometry_to_bone, &meshToGeometry);
+                    if (!bound[joint])
+                    {
+                        bound[joint]                = true;
                         skeleton.InverseBind[joint] = inverseBind;
                     }
                     else if (!warned && !IsNear(skeleton.InverseBind[joint], inverseBind))
                     {
                         warned = true;
-                        LOGWARNING("FBX [", path, "] binds joint ", cluster->bone_node->name.data,
-                                   " differently in two meshes; the first is used, so the other may be deformed.");
+                        LOGWARNING("FBX [", path, "] binds joint ", JointName(*cluster->bone_node),
+                                   " in two ways; the first is used, so what follows the other may be deformed.");
                     }
                 }
             }
         }
 
+        // Puts each mesh without a skin where its joint carries it from the bind pose to its place in the file.
         void PlaceMeshesWithoutSkin(const ufbx_scene& scene, FbxSkeleton& skeleton)
         {
             for (const ufbx_node* node : scene.nodes)
@@ -136,23 +211,30 @@ namespace ContentLoader
                 {
                     continue;
                 }
-                // Where the node would be with its joint in the bind pose, so that the joint carries it from there.
-                const uint32_t    joint        = JointAbove(*node, skeleton);
-                const ufbx_matrix jointToMesh  = ufbx_matrix_invert(&skeleton.InverseBind[joint]);
-                const ufbx_matrix worldToJoint = ufbx_matrix_invert(&skeleton.Nodes[joint]->node_to_world);
-                const ufbx_matrix worldToMesh  = ufbx_matrix_mul(&jointToMesh, &worldToJoint);
-                skeleton.GeometryToMesh[node->typed_id] = ufbx_matrix_mul(&worldToMesh, &node->geometry_to_world);
+                // From the mesh up to its joint, so a joint scaled to nothing does not flatten it.
+                ufbx_matrix      toJoint = node->geometry_to_node;
+                const ufbx_node* above   = node;
+                while (above != nullptr && skeleton.JointOfNode[above->typed_id] < 0)
+                {
+                    toJoint = ufbx_matrix_mul(&above->node_to_parent, &toJoint);
+                    above   = above->parent;
+                }
+                if (above == nullptr)
+                {
+                    const ufbx_matrix worldToJoint = ufbx_matrix_invert(&skeleton.Nodes[0]->node_to_world);
+                    toJoint                        = ufbx_matrix_mul(&worldToJoint, &toJoint);
+                }
+                const ufbx_matrix jointToMesh = ufbx_matrix_invert(&skeleton.InverseBind[JointAbove(*node, skeleton)]);
+                skeleton.GeometryToMesh[node->typed_id] = ufbx_matrix_mul(&jointToMesh, &toJoint);
             }
         }
     }
 
     const ufbx_skin_deformer* FindFbxSkin(const ufbx_mesh& mesh)
     {
-        if (mesh.skin_deformers.count == 0 || mesh.skin_deformers.data[0]->clusters.count == 0)
-        {
-            return nullptr;
-        }
-        return mesh.skin_deformers.data[0];
+        const auto found = std::ranges::find_if(mesh.skin_deformers, [](const ufbx_skin_deformer* skin)
+        { return skin->clusters.count > 0; });
+        return found != mesh.skin_deformers.end() ? *found : nullptr;
     }
 
     FbxSkeleton FindFbxSkeleton(const ufbx_scene& scene, const std::string& path)
@@ -176,8 +258,10 @@ namespace ContentLoader
             skeleton.JointOfNode[node->typed_id] = static_cast<int32_t>(skeleton.Nodes.size());
             skeleton.Nodes.push_back(node);
             skeleton.Parents.push_back(node->parent != nullptr ? skeleton.JointOfNode[node->parent->typed_id] : -1);
-            // A node no skin is bound to keeps its place in the file; the others are set below.
-            skeleton.InverseBind.push_back(ufbx_matrix_invert(&node->node_to_world));
+            // A node no skin is bound to keeps its place in the file; the others are set below. Only what it carries is
+            // placed by it, so any matrix does when it is scaled to nothing.
+            skeleton.InverseBind.push_back(IsInvertible(node->node_to_world) ? ufbx_matrix_invert(&node->node_to_world)
+                                                                             : ufbx_identity_matrix);
         }
 
         BindSkins(scene, path, skeleton);
@@ -216,7 +300,7 @@ namespace ContentLoader
             const ufbx_transform local = JointLocalTransform(skeleton, i);
 
             LoadedJoint joint;
-            joint.Name              = std::string(node.name.data, node.name.length);
+            joint.Name              = JointName(node);
             joint.Parent            = skeleton.Parents[i];
             joint.InverseBindMatrix = ToMatrix(skeleton.InverseBind[i]);
             joint.Translation       = ToVector3(local.translation);
