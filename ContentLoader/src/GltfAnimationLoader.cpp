@@ -1,13 +1,12 @@
 #include "api/AnimationLoader.hpp"
 
 #include "GltfModel.hpp"
+#include "api/ModelFormat.hpp"
 
 #include "FileSystem/api/PathUtils.hpp"
 #include "Logger/api/Logger.hpp"
 
 #include <algorithm>
-#include <cctype>
-#include <filesystem>
 #include <map>
 #include <set>
 
@@ -114,14 +113,6 @@ namespace ContentLoader
                 clip.Channels.push_back(std::move(channel));
             return clip;
         }
-
-        bool IsGltf(const std::string& path)
-        {
-            std::string extension = std::filesystem::path(path).extension().string();
-            std::transform(extension.begin(), extension.end(), extension.begin(),
-                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-            return extension == ".gltf" || extension == ".glb";
-        }
     }
 
     std::optional<std::vector<LoadedAnimationClip>> LoadAnimations(const std::string&           fileName,
@@ -135,7 +126,7 @@ namespace ContentLoader
             return std::nullopt;
         }
         const std::string path = physPath->string();
-        if (!IsGltf(path))
+        if (GetModelFormat(path) != ModelFormat::Gltf)
         {
             LOGERROR("Unsupported animation file format: " + virtualPath);
             return std::nullopt;

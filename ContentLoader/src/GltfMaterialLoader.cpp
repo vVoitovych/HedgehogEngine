@@ -1,6 +1,7 @@
 #include "api/MaterialLoader.hpp"
 
 #include "GltfModel.hpp"
+#include "api/ModelFormat.hpp"
 
 #include "FileSystem/api/PathUtils.hpp"
 #include "Logger/api/Logger.hpp"
@@ -13,14 +14,6 @@ namespace ContentLoader
 {
     namespace
     {
-        bool IsGltfFile(const std::string& path)
-        {
-            std::string lower = path;
-            std::transform(lower.begin(), lower.end(), lower.begin(),
-                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-            return lower.ends_with(".gltf") || lower.ends_with(".glb");
-        }
-
         // A URI's percent escapes decoded ("My%20Texture.png" is "My Texture.png").
         std::string DecodeUri(const std::string& uri)
         {
@@ -117,7 +110,7 @@ namespace ContentLoader
             LOGERROR("Cannot resolve material path: " + virtualPath);
             return std::nullopt;
         }
-        if (!IsGltfFile(virtualPath))
+        if (GetModelFormat(virtualPath) != ModelFormat::Gltf)
         {
             LOGERROR("Unsupported material file format: " + virtualPath);
             return std::nullopt;
