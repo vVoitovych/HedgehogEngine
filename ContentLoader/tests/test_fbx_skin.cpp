@@ -316,10 +316,10 @@ TEST_CASE("FBX skin - two meshes that bind their bones at different distances ke
     // The one that moved comes first: the mesh still goes where the other joint and its own node have it.
     std::vector<FbxCluster> other = bind;
     other[0].BindToWorld          = HM::Matrix4x4::GetTranslation(0.0f, 3.0f, 0.0f);
-    const int64_t first                 = builder.AddMesh(Strip(1.0f));
-    const int64_t second                = builder.AddMesh(Strip(1.0f));
+    const int64_t first           = builder.AddMesh(Strip(1.0f));
+    const int64_t second          = builder.AddMesh(Strip(1.0f));
     builder.AddSkin(first, builder.AddMeshNode("First", first), bind);
-    builder.AddSkin(second, builder.AddMeshNode("Second", second), other);
+    builder.AddSkin(second, builder.AddMeshNode("Second", second, At(10.0f, 0.0f, 0.0f)), other);
 
     size_t                    warnings = 0;
     std::optional<LoadedMesh> mesh;
@@ -332,6 +332,8 @@ TEST_CASE("FBX skin - two meshes that bind their bones at different distances ke
     CHECK(warnings == 1);
     REQUIRE(mesh->Skin.has_value());
     CheckIdentity(PaletteOf(*mesh->Skin));
+    (void)VertexAt(*mesh, HM::Vector3(10.0f, 0.0f, 0.0f));
+    (void)VertexAt(*mesh, HM::Vector3(10.0f, 2.0f, 0.0f));
 }
 
 TEST_CASE("FBX skin - a bone whose child ignores its scale keeps its name and the child")

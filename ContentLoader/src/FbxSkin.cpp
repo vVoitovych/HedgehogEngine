@@ -100,8 +100,17 @@ namespace ContentLoader
             return joints;
         }
 
-        // A node scaled to nothing has no way back from its space.
-        bool IsInvertible(const ufbx_matrix& matrix) { return std::abs(ufbx_matrix_determinant(&matrix)) > 1e-30; }
+        // A node scaled to nothing has no way back from its space. Measured against the axes' own lengths, since a turned
+        // node leaves a rounding error rather than zero.
+        bool IsInvertible(const ufbx_matrix& matrix)
+        {
+            ufbx_real size = 1.0f;
+            for (const ufbx_vec3& axis : { matrix.cols[0], matrix.cols[1], matrix.cols[2] })
+            {
+                size *= std::hypot(axis.x, axis.y, axis.z);
+            }
+            return std::abs(ufbx_matrix_determinant(&matrix)) > size * 1e-9;
+        }
 
         // Where a skinned mesh goes so that its skin fits the joints that have a bind pose already: the best of its own
         // node's place and those its shared joints give. Nothing when no place can be inverted.
@@ -219,7 +228,7 @@ namespace ContentLoader
                     toJoint = ufbx_matrix_mul(&above->node_to_parent, &toJoint);
                     above   = above->parent;
                 }
-                if (above == nullptr)
+                if (above == nullptr && IsInvertible(skeleton.Nodes[0]->node_to_world))
                 {
                     const ufbx_matrix worldToJoint = ufbx_matrix_invert(&skeleton.Nodes[0]->node_to_world);
                     toJoint                        = ufbx_matrix_mul(&worldToJoint, &toJoint);
