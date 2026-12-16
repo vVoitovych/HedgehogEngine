@@ -16,6 +16,7 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 using ContentLoader::LoadedMesh;
@@ -187,9 +188,7 @@ TEST_CASE("FBX mesh - a left-handed file is mirrored, not turned inside out")
     builder.AddMeshNode("Box", builder.AddMesh(Box(SIZE)));
     const auto mesh = Load(builder);
     REQUIRE(mesh.has_value());
-    const Bounds bounds = BoundsOf(*mesh, 0, mesh->indices.size());
-    CheckBox(*mesh, 0, bounds.Min, bounds.Max);
-    CHECK(Near(bounds.Max - bounds.Min, SIZE));
+    CheckBox(*mesh, 0, HM::Vector3(-1.0f, 0.0f, 0.0f), HM::Vector3(0.0f, 2.0f, 3.0f));
 }
 
 TEST_CASE("FBX mesh - nested nodes, a geometric transform and an instance each place their vertices")
@@ -260,6 +259,24 @@ TEST_CASE("FBX mesh - the first face's material is the mesh's, with one warning 
     }
 }
 
+TEST_CASE("FBX mesh - an instance's own material counts when the first instance has none")
+{
+    FbxBuilder    builder;
+    const int64_t box = builder.AddMesh(Box(SIZE));
+    builder.AddMeshNode("Bare", box);
+    builder.AddMaterial("Own", builder.AddMeshNode("Painted", box));
+    size_t warnings = 0;
+    int    material = -2;
+    {
+        LogCapture log;
+        const auto mesh = Load(builder);
+        material        = mesh ? mesh->MaterialIndex : -2;
+        warnings        = log.Lines("more than one material").size();
+    }
+    CHECK(material == -1);
+    CHECK(warnings == 1);
+}
+
 TEST_CASE("FBX mesh - a file that cannot be read gives nothing with one error")
 {
     FbxBuilder box;
@@ -268,27 +285,62 @@ TEST_CASE("FBX mesh - a file that cannot be read gives nothing with one error")
     FbxBuilder        noMesh;
     noMesh.AddNode("Empty");
 
-    const std::pair<const char*, std::string> files[] = {
-        { "truncated", whole.substr(0, whole.find("PolygonVertexIndex") + 30) },
-        { "empty", "" },
-        { "an OBJ", "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n" },
-        { "noise", std::string(4096, '\x7f') },
-        { "no mesh", noMesh.Build() },
+    struct BadFile
+    {
+        const char* Name;
+        std::string Content;
+        const char* Error;
     };
-    for (const auto& [name, content] : files)
+    const BadFile files[] = {
+        { "truncated", whole.substr(0, whole.find("PolygonVertexIndex") + 30), "Failed to load FBX" },
+        { "empty", "", "Failed to load FBX" },
+        { "an OBJ", "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n", "Failed to load FBX" },
+        { "noise", std::string(4096, '\x7f'), "Failed to load FBX" },
+        { "no mesh", noMesh.Build(), "has no mesh" },
+    };
+    for (const auto& [name, content, error] : files)
     {
         CAPTURE(name);
         const FbxFile file(content);
-        size_t        errors = 0;
+        size_t        errors   = 0;
+        size_t        expected = 0;
         bool          loaded = false;
         {
             LogCapture log;
-            loaded = file.Load().has_value();
-            errors = log.Lines("[ERROR").size();
+            loaded   = file.Load().has_value();
+            errors   = log.Lines("[ERROR").size();
+            expected = log.Lines(error).size();
         }
         CHECK_FALSE(loaded);
         CHECK(errors == 1);
+        CHECK(expected == 1);
     }
+}
+
+TEST_CASE("FBX mesh - a small file that asks for a vast mesh by instancing is refused")
+{
+    FbxMesh fan;
+    fan.Positions = { { 0.0f, 0.0f, 0.0f }, { 1.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f } };
+    fan.Polygons.emplace_back();
+    for (int corner = 0; corner < 30000; ++corner)
+    {
+        fan.Polygons[0].push_back(corner % 3);
+    }
+    FbxBuilder    builder;
+    const int64_t mesh = builder.AddMesh(fan);
+    for (int i = 0; i < 700; ++i)
+    {
+        builder.AddMeshNode("Fan", mesh);
+    }
+    bool   loaded = false;
+    size_t errors = 0;
+    {
+        LogCapture log;
+        loaded = Load(builder).has_value();
+        errors = log.Lines("instances included").size();
+    }
+    CHECK_FALSE(loaded);
+    CHECK(errors == 1);
 }
 
 TEST_CASE("FBX mesh - a prefetched file is taken without reading it again")

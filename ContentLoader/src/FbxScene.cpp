@@ -9,8 +9,8 @@ namespace ContentLoader
 {
     namespace
     {
-        // What parsing a file of a size may allocate: far more than any real file needs, so that a malformed
-        // one of a few kilobytes is refused instead of exhausting the machine's memory.
+        // What each of ufbx's two allocators may take for a file of a size: far more than any real file needs,
+        // so that a malformed one of a few kilobytes is refused instead of exhausting the machine's memory.
         constexpr size_t MEMORY_ALLOWANCE          = size_t{ 256 } << 20;
         constexpr size_t MEMORY_ALLOWANCE_PER_BYTE = 100;
     }

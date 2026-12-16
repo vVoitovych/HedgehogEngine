@@ -7,5 +7,5 @@
 
 namespace ContentLoader
 {
-    std::optional<LoadedMesh> LoadFbxMesh(const std::string& path);
+    [[nodiscard]] std::optional<LoadedMesh> LoadFbxMesh(const std::string& path);
 }

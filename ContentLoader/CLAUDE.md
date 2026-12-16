@@ -46,5 +46,6 @@ once. `ClearPrefetched` drops the rest. Loads are safe to run concurrently throu
 ## Tests
 
 `ContentLoaderTest`: hermetic files written into a `TempDir`; glTF built in memory by `tests/test_gltf_builder.hpp`
-(`GltfTest::GltfBuilder`, also used by HedgehogEngineTest and ScriptingTest), ASCII FBX by `tests/test_fbx_builder.hpp`; a Radiance writer in `test_hdr_files.hpp`;
+(`GltfTest::GltfBuilder`, also used by HedgehogEngineTest and ScriptingTest), ASCII FBX by
+`tests/test_fbx_builder.hpp`; a Radiance writer in `test_hdr_files.hpp`;
 `tests/data/Karla-Regular.ttf` found through `__FILE__`.

@@ -12,6 +12,10 @@ namespace ContentLoader
 {
     namespace
     {
+        // A mesh is added once per node that draws it, so a small file may ask for any number of triangles.
+        // More than this is refused; it keeps the indices far inside 32 bits.
+        constexpr uint64_t MAX_TRIANGLES = 20'000'000;
+
         // ufbx_generate_indices compares vertices byte by byte, so this has no padding to differ in.
         struct FbxVertex
         {
@@ -27,11 +31,8 @@ namespace ContentLoader
         // The file's material a node's face is drawn with, as an index into ufbx_scene::materials, or -1.
         int32_t MaterialOfFace(const ufbx_node& node, const ufbx_mesh& mesh, size_t face)
         {
-            if (face >= mesh.face_material.count)
-            {
-                return -1;
-            }
-            const uint32_t slot = mesh.face_material.data[face];
+            // ufbx leaves face_material out when the mesh's first instance has no materials.
+            const uint32_t slot = face < mesh.face_material.count ? mesh.face_material.data[face] : 0;
             // An instance may have materials of its own.
             const ufbx_material_list& materials = node.materials.count > 0 ? node.materials : mesh.materials;
             return slot < materials.count ? static_cast<int32_t>(materials.data[slot]->typed_id) : -1;
@@ -155,6 +156,17 @@ namespace ContentLoader
         const FbxScene scene = LoadFbxScene(path);
         if (!scene)
         {
+            return std::nullopt;
+        }
+
+        uint64_t triangles = 0;
+        for (const ufbx_node* node : scene->nodes)
+        {
+            triangles += node->mesh != nullptr ? node->mesh->num_triangles : 0;
+        }
+        if (triangles > MAX_TRIANGLES)
+        {
+            LOGERROR("FBX [", path, "] has ", triangles, " triangles, instances included; the most is ", MAX_TRIANGLES);
             return std::nullopt;
         }
 

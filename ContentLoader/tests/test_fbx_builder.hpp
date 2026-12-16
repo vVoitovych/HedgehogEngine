@@ -50,8 +50,9 @@ namespace FbxTest
     };
 
     // Objects are added in order and joined by Connect; 0 is the scene's root.
-    struct FbxBuilder
+    class FbxBuilder
     {
+    public:
         // Y-up, right-handed and in metres, the engine's space. FBX's default unit is the centimetre,
         // a UnitScaleFactor of 1.
         int    UpAxis        = 1;
