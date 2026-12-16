@@ -44,6 +44,7 @@ group "ThirdParty"
    include "ThirdParty/meshoptimizer/Build-meshoptimizer.lua"
    include "ThirdParty/bc7enc/Build-bc7enc.lua"
    include "ThirdParty/RecastNavigation/Build-RecastNavigation.lua"
+   include "ThirdParty/ufbx/Build-ufbx.lua"
 
 group ""
 

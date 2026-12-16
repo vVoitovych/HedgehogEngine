@@ -90,7 +90,8 @@ Hard rules:
   3. nothing under `HedgehogEngine/HedgehogEngine/` (tests included) includes Lua, sol2 or `HedgehogScripting/`;
   4. nothing under `HedgehogRuntime/` or `Game/` includes ImGui;
   5. only `HedgehogPhysics/src/` includes Jolt;
-  6. only `HedgehogNavigation/src/` includes Recast or Detour.
+  6. only `HedgehogNavigation/src/` includes Recast or Detour;
+  7. only `ContentLoader/src/` includes `ufbx.h`.
   A new rule goes into the script and its self-test together.
 - **Gameplay is a component plus an `ECS::System`.** No plugin system, no parallel "gameplay interface". Engine
   systems register in `EngineContext` and run in ECS phases; gameplay logic in games is Lua.

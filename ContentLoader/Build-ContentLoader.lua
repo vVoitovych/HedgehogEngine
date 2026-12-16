@@ -10,14 +10,16 @@ project "ContentLoader"
         ".",
         "../ThirdParty",
         "..",
-        "%{IncludeDir.meshoptimizer}"
+        "%{IncludeDir.meshoptimizer}",
+        "%{IncludeDir.ufbx}"
     }
 
     links {
         "HedgehogMath",
         "Logger",
         "FileSystem",
-        "meshoptimizer"
+        "meshoptimizer",
+        "ufbx"
     }
 
     targetdir (BinariesDir)

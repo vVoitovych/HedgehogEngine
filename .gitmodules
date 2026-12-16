@@ -44,3 +44,6 @@
 [submodule "ThirdParty/RecastNavigation/recastnavigation"]
 	path = ThirdParty/RecastNavigation/recastnavigation
 	url = https://github.com/vVoitovych/recastnavigation.git
+[submodule "ThirdParty/ufbx/ufbx"]
+	path = ThirdParty/ufbx/ufbx
+	url = https://github.com/vVoitovych/ufbx.git
