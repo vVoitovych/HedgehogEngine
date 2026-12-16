@@ -62,8 +62,9 @@ until its write time changes. Hot reload polls at most once a second (`ReloadCha
 - Materials (`api/Containers/MaterialData.hpp`, `MaterialSerializer.hpp`): glTF metallic-roughness plus alpha mode
   (Opaque, Cutoff, Transparent), cutoff, double-sided. Every key is optional on read; a bad value keeps its default
   with one warning naming file and key. `WriteText` writes every key in a fixed order.
-- glTF material import (`api/Assets/GltfMaterialImport.hpp`): writes `<stem>_<name>.material` beside the file and
-  **never overwrites an existing one**, so user edits survive re-import.
+- Model material import (`api/Assets/ModelMaterialImport.hpp`, glTF and FBX): writes `<stem>_<name>.material` beside the
+  file and **never overwrites an existing one**, so user edits survive re-import. Names that would share a file, case
+  ignored, are numbered in the file's order. `ImportGltfMaterials` is the same for glTF alone, until HE-539.
 - Meshes keep skeleton, clips, tangents, joints, weights and LOD index lists for the renderer.
 - Engine default content is `engine://Content/...` (`MeshSystem::sDefaultMeshPath`, the cells texture);
   `GetEngineRuntimeAssets()` lists everything the runtime loads whatever the scene, for the Cooker.
