@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <exception>
 #include <filesystem>
+#include <string_view>
 #include <system_error>
 
 namespace ContentLoader
@@ -124,11 +125,20 @@ namespace ContentLoader
 
         private:
             // Not FileSystemManager::Exists, which takes a folder too and throws for a name too long to be a file's.
+            // Resolving a path throws when it is not text of the system's code page, as one in a double-byte code page
+            // is once a byte of a letter was taken for a slash.
             bool IsFile(const std::string& virtualPath) const
             {
-                const auto      path = m_FileSystem.ResolvePhysical(virtualPath);
-                std::error_code error;
-                return path.has_value() && std::filesystem::is_regular_file(*path, error);
+                try
+                {
+                    const auto      path = m_FileSystem.ResolvePhysical(virtualPath);
+                    std::error_code error;
+                    return path.has_value() && std::filesystem::is_regular_file(*path, error);
+                }
+                catch (const std::exception&)
+                {
+                    return false;
+                }
             }
 
             // Where an image may be, best first. FBX files keep the paths of the artist's machine, so an absolute one
@@ -167,6 +177,14 @@ namespace ContentLoader
             return base * ToFactor(factor, 1.0f);
         }
 
+        // Whether the file itself gives a property 0. Values equal to the file's template are left out of it, so one
+        // that only the template gives says nothing about the material.
+        bool IsWrittenZero(const ufbx_material& source, std::string_view name)
+        {
+            return std::ranges::any_of(source.props.props, [name](const ufbx_prop& prop)
+                                       { return ToString(prop.name) == name && prop.value_real == 0.0; });
+        }
+
         struct Opacity
         {
             float               Value   = 1.0f;
@@ -190,8 +208,7 @@ namespace ContentLoader
             const ufbx_texture* const texture = TextureOf(color) != nullptr ? TextureOf(color) : TextureOf(factor);
             if (texture != nullptr)
             {
-                // A factor of 0 switches the texture off.
-                const bool isOff = factor.has_value && factor.value_real == 0.0 && TextureOf(factor) == nullptr;
+                const bool isOff = TextureOf(factor) == nullptr && IsWrittenZero(source, "TransparencyFactor");
                 return { 1.0f, isOff ? nullptr : texture };
             }
             const HM::Vector3 tint  = color.has_value ? ToColor(color) : HM::Vector3(1.0f, 1.0f, 1.0f);
