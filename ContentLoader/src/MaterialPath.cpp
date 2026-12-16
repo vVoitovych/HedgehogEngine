@@ -24,7 +24,9 @@ namespace ContentLoader
             if (segment == "..")
             {
                 if (!segments.empty())
+                {
                     segments.pop_back();
+                }
             }
             else if (!segment.empty() && segment != ".")
             {
@@ -34,7 +36,9 @@ namespace ContentLoader
         }
         std::string result = mount;
         for (size_t i = 0; i < segments.size(); ++i)
+        {
             result += (i ? "/" : "") + segments[i];
+        }
         return result;
     }
 }

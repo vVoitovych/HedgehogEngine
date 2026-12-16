@@ -6,7 +6,9 @@
 #include "Logger/api/Logger.hpp"
 
 #include <algorithm>
-#include <string_view>
+#include <exception>
+#include <filesystem>
+#include <system_error>
 
 namespace ContentLoader
 {
@@ -48,6 +50,20 @@ namespace ContentLoader
                     (first->has_file && second->has_file && first->file_index == second->file_index));
         }
 
+        // FBX text is UTF-8, the engine's paths are in the system's code page. Empty when it has no such letters, or
+        // the text is not UTF-8: converting then throws, and a file's content must not.
+        std::string ToEnginePath(const ufbx_string& utf8)
+        {
+            try
+            {
+                return std::filesystem::path(std::u8string(utf8.data, utf8.data + utf8.length)).string();
+            }
+            catch (const std::exception&)
+            {
+                return {};
+            }
+        }
+
         std::string FileNameOf(const std::string& path)
         {
             return path.substr(path.find_last_of("/\\:") + 1);
@@ -78,23 +94,25 @@ namespace ContentLoader
                     return {};
                 }
                 const ufbx_texture* const image = ImageOf(texture);
-                const std::string relative      = image != nullptr ? ToString(image->relative_filename) : std::string();
-                const std::string absolute      = image != nullptr ? ToString(image->absolute_filename) : std::string();
-                if (relative.empty() && absolute.empty())
+                if (image == nullptr || (image->relative_filename.length == 0 && image->absolute_filename.length == 0))
                 {
                     Warn(slot, "has no image file; it is skipped.");
                     return {};
                 }
-                for (const std::string& candidate : Candidates(relative, absolute))
+                for (const std::string& candidate :
+                     Candidates(ToEnginePath(image->relative_filename), ToEnginePath(image->absolute_filename)))
                 {
                     std::string path = ResolveNextTo(m_VirtualPath, candidate);
-                    if (m_FileSystem.Exists(path))
+                    if (IsFile(path))
                     {
                         return path;
                     }
                 }
-                Warn(slot, "image '" + (relative.empty() ? absolute : relative) +
-                               "' is not next to the file nor in a textures folder; it is skipped.");
+                Warn(slot, "image '" +
+                               ToString(image->relative_filename.length > 0 ? image->relative_filename
+                                                                            : image->absolute_filename) +
+                               "' is not next to the file nor in a textures folder (one embedded in the file is not "
+                               "read); it is skipped.");
                 return {};
             }
 
@@ -105,6 +123,14 @@ namespace ContentLoader
             }
 
         private:
+            // Not FileSystemManager::Exists, which takes a folder too and throws for a name too long to be a file's.
+            bool IsFile(const std::string& virtualPath) const
+            {
+                const auto      path = m_FileSystem.ResolvePhysical(virtualPath);
+                std::error_code error;
+                return path.has_value() && std::filesystem::is_regular_file(*path, error);
+            }
+
             // Where an image may be, best first. FBX files keep the paths of the artist's machine, so an absolute one
             // only gives a file name.
             static std::vector<std::string> Candidates(const std::string& relative, const std::string& absolute)
@@ -164,10 +190,14 @@ namespace ContentLoader
             const ufbx_texture* const texture = TextureOf(color) != nullptr ? TextureOf(color) : TextureOf(factor);
             if (texture != nullptr)
             {
-                return { 1.0f, texture };
+                // A factor of 0 switches the texture off.
+                const bool isOff = factor.has_value && factor.value_real == 0.0 && TextureOf(factor) == nullptr;
+                return { 1.0f, isOff ? nullptr : texture };
             }
-            const HM::Vector3 tint = color.has_value ? ToColor(color) : HM::Vector3(1.0f, 1.0f, 1.0f);
-            return { 1.0f - (tint.x() + tint.y() + tint.z()) / 3.0f * ToFactor(factor, 0.0f), nullptr };
+            const HM::Vector3 tint  = color.has_value ? ToColor(color) : HM::Vector3(1.0f, 1.0f, 1.0f);
+            const float       value = 1.0f - (tint.x() + tint.y() + tint.z()) / 3.0f * ToFactor(factor, 0.0f);
+            // Some exporters write an opaque material as wholly transparent, and one that is would not be drawn.
+            return { value > 0.0f ? value : 1.0f, nullptr };
         }
 
         void ReadOpacity(const ufbx_material& source, const MapReader& maps, LoadedMaterial& material)
@@ -185,12 +215,27 @@ namespace ContentLoader
                 }
                 return;
             }
-            // Some exporters write an opaque material as wholly transparent, and one that is would not be drawn.
-            if (opacity.Value > 0.0f && opacity.Value < 1.0f)
+            if (opacity.Value < 1.0f)
             {
                 material.AlphaMode           = LoadedAlphaMode::Blend;
-                material.BaseColorFactor.w() = opacity.Value;
+                material.BaseColorFactor.w() = std::max(opacity.Value, 0.0f);
             }
+        }
+
+        void ReadNormal(const ufbx_material& source, const MapReader& maps, LoadedMaterial& material)
+        {
+            // These two have one slot for either: a normal map sits in it inside a Normal Bump node, a height bare.
+            const bool                sharesSlot = source.shader_type == UFBX_SHADER_3DS_MAX_PHYSICAL_MATERIAL ||
+                                                   source.shader_type == UFBX_SHADER_OPENPBR_MATERIAL;
+            const ufbx_texture* const normal     = TextureOf(source.pbr.normal_map);
+            const bool                isHeight =
+                normal != nullptr ? sharesSlot && normal->shader == nullptr : TextureOf(source.fbx.bump) != nullptr;
+            if (isHeight)
+            {
+                maps.Warn("bump", "map is a height, not a normal map; it is skipped.");
+                return;
+            }
+            material.NormalMap = maps.Read(normal, "normal");
         }
 
         void ReadMetallicRoughness(const ufbx_material& source, const MapReader& maps, LoadedMaterial& material)
@@ -239,12 +284,7 @@ namespace ContentLoader
             }
             ReadMetallicRoughness(source, maps, material);
             ReadOpacity(source, maps, material);
-
-            material.NormalMap = maps.Read(TextureOf(pbr.normal_map), "normal");
-            if (TextureOf(pbr.normal_map) == nullptr && TextureOf(source.fbx.bump) != nullptr)
-            {
-                maps.Warn("bump", "map is a height, not a normal map; it is skipped.");
-            }
+            ReadNormal(source, maps, material);
             material.OcclusionMap = maps.Read(TextureOf(pbr.ambient_occlusion), "occlusion");
             material.DoubleSided  = source.features.double_sided.enabled;
             return material;

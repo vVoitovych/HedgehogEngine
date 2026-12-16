@@ -10,7 +10,9 @@
 #include "test_fbx_builder.hpp"
 #include "test_gltf_builder.hpp"
 
+#include <exception>
 #include <filesystem>
+#include <fstream>
 #include <optional>
 #include <string>
 #include <vector>
@@ -147,6 +149,65 @@ TEST_CASE("FBX materials - a PBR one, its metallic and roughness in one texture"
     }
 }
 
+TEST_CASE("FBX materials - a glossiness is turned into a roughness")
+{
+    FbxBuilder builder;
+    AddPaintedBox(builder,
+                  FbxBuilder::Integer("3dsMax|ClassIDa", 0xd00f1e00) + // PBR Material (Metal/Rough)
+                      FbxBuilder::Integer("3dsMax|ClassIDb", 0xbe77e500) +
+                      FbxBuilder::Integer("3dsMax|main|useGlossiness", 1) +
+                      FbxBuilder::Number("3dsMax|main|roughness", 0.8),
+                  "unknown");
+    CHECK(ModelFolder(builder).Load().front().Roughness == doctest::Approx(0.2f));
+}
+
+TEST_CASE("FBX materials - Blender's Phong carries its metallic, roughness and alpha")
+{
+    FbxBuilder builder;
+    builder.Creator = "Blender (stable FBX IO) - 4.2.0 - 5.12.0";
+    const std::string properties =
+        FbxBuilder::Number("ReflectionFactor", 0.75) + FbxBuilder::Number("ShininessExponent", 25.0);
+    SUBCASE("see-through")
+    {
+        AddPaintedBox(builder, properties + FbxBuilder::Number("TransparencyFactor", 0.25));
+        const LoadedMaterial material = ModelFolder(builder).Load().front();
+        CHECK(material.Metallic == doctest::Approx(0.75f));
+        CHECK(material.Roughness == doctest::Approx(0.5f));
+        CHECK(material.AlphaMode == LoadedAlphaMode::Blend);
+        CHECK(material.BaseColorFactor.w() == doctest::Approx(0.75f));
+    }
+    SUBCASE("invisible stays so")
+    {
+        AddPaintedBox(builder, properties + FbxBuilder::Number("TransparencyFactor", 1.0));
+        const LoadedMaterial material = ModelFolder(builder).Load().front();
+        CHECK(material.AlphaMode == LoadedAlphaMode::Blend);
+        CHECK(material.BaseColorFactor.w() == 0.0f);
+    }
+    SUBCASE("alpha from the base colour's image")
+    {
+        const int64_t paint = AddPaintedBox(builder, properties + FbxBuilder::Number("TransparencyFactor", 0.0));
+        builder.AddTexture(paint, { "DiffuseColor", "TransparencyFactor" }, "leaf.png");
+        CHECK(ModelFolder(builder, { "Models/Car/leaf.png" }).Load().front().AlphaMode == LoadedAlphaMode::Mask);
+    }
+}
+
+TEST_CASE("FBX materials - a bump map is not taken for a normal map")
+{
+    const std::string physical =
+        FbxBuilder::Integer("3dsMax|ClassIDa", 0x3d6b1cec) + FbxBuilder::Integer("3dsMax|ClassIDb", 0xdeadc001);
+    for (const bool isPhysical : { true, false })
+    {
+        CAPTURE(isPhysical);
+        FbxBuilder    builder;
+        const int64_t paint = isPhysical ? AddPaintedBox(builder, physical, "unknown") : AddPaintedBox(builder, "");
+        builder.AddTexture(paint, { isPhysical ? "3dsMax|Parameters|bump_map" : "Bump" }, "height.png");
+        const ModelFolder folder(builder, { "Models/Car/height.png" });
+        LogCapture        log;
+        CHECK(folder.Load().front().NormalMap.empty());
+        CHECK(log.Lines("'Paint' bump map is a height").size() == 1);
+    }
+}
+
 TEST_CASE("FBX materials - transparency")
 {
     const auto load = [](const std::string& properties)
@@ -192,6 +253,61 @@ TEST_CASE("FBX materials - the base colour's alpha cuts out, another opacity tex
         CHECK(material.AlphaMode == (shared ? LoadedAlphaMode::Mask : LoadedAlphaMode::Opaque));
         CHECK(material.AlphaCutoff == 0.5f);
         CHECK(log.Lines("[WARNING").size() == (shared ? 0 : 1));
+    }
+}
+
+TEST_CASE("FBX materials - a transparency texture with a factor of 0 is off")
+{
+    FbxBuilder    builder;
+    const int64_t paint = AddPaintedBox(builder, FbxBuilder::Number("TransparencyFactor", 0.0));
+    builder.AddTexture(paint, { "DiffuseColor", "TransparentColor" }, "gloss_in_alpha.png");
+    const LoadedMaterial material = ModelFolder(builder, { "Models/Car/gloss_in_alpha.png" }).Load().front();
+    CHECK(material.AlphaMode == LoadedAlphaMode::Opaque);
+    CHECK_FALSE(material.BaseColorMap.empty());
+}
+
+TEST_CASE("FBX materials - image names outside ASCII")
+{
+    // UTF-8 for 'trad' with an umlaut, and 'derevo' in Cyrillic: which of them the system's code page has varies.
+    for (const std::string& utf8 : { std::string("tr\xC3\xA4"
+                                                 "d.png"),
+                                     std::string("\xD0\xB4\xD0\xB5\xD1\x80\xD0\xB5\xD0\xB2\xD0\xBE.png") })
+    {
+        CAPTURE(utf8);
+        FbxBuilder builder;
+        builder.AddTexture(AddPaintedBox(builder, ""), { "DiffuseColor" }, utf8);
+        const ModelFolder           folder(builder);
+        const std::filesystem::path name(std::u8string(utf8.begin(), utf8.end()));
+        std::ofstream(folder.Dir.Path() / "Models/Car" / name) << "image";
+
+        std::string narrow;
+        try
+        {
+            narrow = name.string();
+        }
+        catch (const std::exception&)
+        {
+        }
+        LogCapture        log;
+        const std::string map = folder.Load().front().BaseColorMap;
+        CHECK(map == (narrow.empty() ? "" : "assets://Models/Car/" + narrow));
+        CHECK(log.Lines("[WARNING").size() == (narrow.empty() ? 1 : 0));
+    }
+}
+
+TEST_CASE("FBX materials - a name that cannot be an image's is left out with a warning")
+{
+    for (const std::string& name :
+         { std::string("."), std::string("..\\"), std::string("textures\\"), std::string(40000, 'x') + ".png",
+           std::string("what?<>|*.png"), std::string("assets://Models/Car"), std::string() })
+    {
+        CAPTURE(name.substr(0, 40));
+        FbxBuilder builder;
+        builder.AddTexture(AddPaintedBox(builder, ""), { "DiffuseColor" }, name);
+        const ModelFolder folder(builder, { "Models/Car/textures/other.png" });
+        LogCapture        log;
+        CHECK(folder.Load().front().BaseColorMap.empty());
+        CHECK(log.Lines("[WARNING").size() == 1);
     }
 }
 

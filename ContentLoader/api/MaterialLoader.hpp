@@ -21,8 +21,10 @@ namespace ContentLoader
     // buffer view) cannot be used. A map reading texture coordinates other than the first is kept with a warning.
     //
     // FBX: an image is looked for at its relative path, then by its bare name next to the file, in textures/ there and
-    // in textures/ one folder up; an absolute path in the file is never opened. Phong and Lambert materials are read
-    // as metallic 0 with a roughness from their shininess. A texture stands in for the value it is connected to.
+    // in textures/ one folder up; an absolute path in the file is never opened. A Phong material is read as metallic 0
+    // with a roughness from its shininess, a Lambert one with a roughness of 1. A texture stands in for the value it is
+    // connected to; which UV set it reads is ignored. Left out with a warning: metallic and roughness in separate
+    // textures, an opacity texture that is not the base colour's, and a bump (height) map.
     [[nodiscard]] CONTENT_LOADER_API std::optional<std::vector<LoadedMaterial>>
         LoadMaterials(const std::string& fileName, const FS::FileSystemManager& fileSystem);
 

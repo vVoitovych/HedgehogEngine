@@ -94,6 +94,8 @@ namespace FbxTest
         int    FrontAxisSign = 1;
         int    CoordAxisSign = 1;
         double UnitScale     = 100.0;
+        // The program that wrote the file, by which ufbx tells Blender's materials.
+        std::string Creator = "";
 
         std::string Objects;
         std::string Connections;
@@ -281,7 +283,8 @@ namespace FbxTest
             { return std::string("P: \"") + name + "\", \"int\", \"Integer\", \"\"," + std::to_string(value) + "\n"; };
             std::ostringstream unit;
             unit << UnitScale;
-            return "; FBX 7.4.0 project file\nFBXHeaderExtension:  {\nFBXHeaderVersion: 1003\nFBXVersion: 7400\n}\n"
+            return "; FBX 7.4.0 project file\nFBXHeaderExtension:  {\nFBXHeaderVersion: 1003\nFBXVersion: 7400\nCreator: \"" +
+                   Creator + "\"\n}\n"
                    "GlobalSettings:  {\nVersion: 1000\nProperties70:  {\n" +
                    setting("UpAxis", UpAxis) + setting("UpAxisSign", 1) + setting("FrontAxis", FrontAxis) +
                    setting("FrontAxisSign", FrontAxisSign) + setting("CoordAxis", 0) +
