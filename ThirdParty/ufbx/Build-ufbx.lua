@@ -23,7 +23,8 @@ project "ufbx"
        runtime "Debug"
        symbols "On"
 
+    -- NDEBUG turns ufbx's asserts off: a file it cannot read is an error to log, never an abort.
     filter "configurations:Release"
-       defines { "RELEASE" }
+       defines { "RELEASE", "NDEBUG" }
        runtime "Release"
        optimize "On"
