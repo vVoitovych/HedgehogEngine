@@ -84,11 +84,6 @@ TEST_CASE("Model format - a loader that does not read FBX says so once and gives
     };
     {
         LogCapture log;
-        CHECK_FALSE(ContentLoader::LoadMesh("car.fbx", fileSystem).has_value());
-        checkRefused(log);
-    }
-    {
-        LogCapture log;
         CHECK_FALSE(ContentLoader::LoadAnimations("car.fbx", fileSystem).has_value());
         checkRefused(log);
     }

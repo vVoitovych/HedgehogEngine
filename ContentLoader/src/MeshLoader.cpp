@@ -4,6 +4,7 @@
 #include "api/MeshLods.hpp"
 #include "api/ModelFormat.hpp"
 
+#include "FbxMeshLoader.hpp"
 #include "ObjLoader.hpp"
 #include "GltfMeshLoader.hpp"
 
@@ -32,6 +33,7 @@ namespace ContentLoader
         {
         case ModelFormat::Obj:  mesh = LoadObj(path); break;
         case ModelFormat::Gltf: mesh = LoadGltfMesh(path); break;
+        case ModelFormat::Fbx:  mesh = LoadFbxMesh(path); break;
         default:
             LOGERROR("Unsupported mesh file format: ", virtualPath);
             return std::nullopt;
