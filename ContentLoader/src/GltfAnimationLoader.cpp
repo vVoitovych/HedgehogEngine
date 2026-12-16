@@ -1,9 +1,7 @@
-#include "api/AnimationLoader.hpp"
+#include "GltfAnimationLoader.hpp"
 
 #include "GltfModel.hpp"
-#include "api/ModelFormat.hpp"
 
-#include "FileSystem/api/PathUtils.hpp"
 #include "Logger/api/Logger.hpp"
 
 #include <algorithm>
@@ -115,28 +113,8 @@ namespace ContentLoader
         }
     }
 
-    std::optional<std::vector<LoadedAnimationClip>> LoadAnimations(const std::string&           fileName,
-                                                                   const FS::FileSystemManager& fileSystem)
+    std::optional<std::vector<LoadedAnimationClip>> LoadGltfAnimations(const std::string& path)
     {
-        const std::string virtualPath = FS::ToAssetVirtualPath(fileName);
-        const auto        physPath    = fileSystem.ResolvePhysical(virtualPath);
-        if (!physPath)
-        {
-            LOGERROR("Cannot resolve animation path: " + virtualPath);
-            return std::nullopt;
-        }
-        const std::string path = physPath->string();
-        if (GetModelFormat(path) == ModelFormat::Fbx)
-        {
-            LOGINFO("The animations of FBX [", path, "] are not read yet");
-            return std::vector<LoadedAnimationClip>{};
-        }
-        if (GetModelFormat(path) != ModelFormat::Gltf)
-        {
-            LOGERROR("Unsupported animation file format: " + virtualPath);
-            return std::nullopt;
-        }
-
         tinygltf::Model model;
         if (!LoadGltfModel(path, model))
             return std::nullopt;

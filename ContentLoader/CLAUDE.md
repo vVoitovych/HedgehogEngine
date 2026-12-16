@@ -28,7 +28,10 @@ in any case; never compare extensions by hand. Only `src/GltfModel` then tells `
   it, else joint 0. ufbx splits a bone whose children ignore its scale (Maya's scale compensation) in two joints, the
   second named `<bone> (scale)`; that depends on its scale curves, so animation is always parsed. The strongest four
   weights count, blended linearly.
-- `LoadAnimations`: clips on the same joint indices as `LoadMesh`'s skin; CUBICSPLINE keeps value keys as Linear.
+- `LoadAnimations`: clips on the same joint indices as `LoadMesh`'s skin; CUBICSPLINE keeps value keys as Linear. An
+  FBX stack is baked by ufbx at 30 Hz with keys reduced, then cut to the stack's range and moved to start at 0 here
+  (not with ufbx's `trim_start_time`, which misplaces children of split bones). What moves above the topmost joints moves
+  them.
 - `LoadGltfMaterials`: factors, alpha mode, cutoff, double-sidedness and map paths resolved next to the file, without
   decoding images. Embedded images are skipped with a warning.
 

@@ -10,18 +10,6 @@ namespace ContentLoader
 {
     namespace
     {
-        HM::Quaternion ToQuaternion(const ufbx_quat& q)
-        {
-            return HM::Quaternion(static_cast<float>(q.x), static_cast<float>(q.y), static_cast<float>(q.z),
-                                  static_cast<float>(q.w))
-                .Normalize();
-        }
-
-        HM::Vector3 ToVector3(const ufbx_vec3& v)
-        {
-            return HM::Vector3(static_cast<float>(v.x), static_cast<float>(v.y), static_cast<float>(v.z));
-        }
-
         std::string JointName(const ufbx_node& node)
         {
             return node.is_scale_helper ? JointName(*node.parent) + " (scale)"
@@ -100,16 +88,16 @@ namespace ContentLoader
             return joints;
         }
 
-        // A node scaled to nothing has no way back from its space. Measured against the axes' own lengths, since a turned
-        // node leaves a rounding error rather than zero.
-        bool IsInvertible(const ufbx_matrix& matrix)
-        {
-            ufbx_real size = 1.0f;
-            for (const ufbx_vec3& axis : { matrix.cols[0], matrix.cols[1], matrix.cols[2] })
-            {
-                size *= std::hypot(axis.x, axis.y, axis.z);
-            }
-            return std::abs(ufbx_matrix_determinant(&matrix)) > size * 1e-9;
+        // A node scaled to nothing has no way back from its space. Measured
+        // against the axes' own lengths, since a turned node leaves a rounding
+        // error rather than zero.
+        bool IsInvertible(const ufbx_matrix &matrix) {
+          ufbx_real size = 1.0f;
+          for (const ufbx_vec3 &axis :
+               {matrix.cols[0], matrix.cols[1], matrix.cols[2]}) {
+            size *= std::hypot(axis.x, axis.y, axis.z);
+          }
+          return std::abs(ufbx_matrix_determinant(&matrix)) > size * 1e-9;
         }
 
         // Where a skinned mesh goes so that its skin fits the joints that have a bind pose already: the best of its own
@@ -146,20 +134,24 @@ namespace ContentLoader
                 {
                     continue;
                 }
-                if (++tried > MAX_CANDIDATES)
-                {
-                    break;
+                if (++tried > MAX_CANDIDATES) {
+                  break;
                 }
-                const ufbx_matrix meshToGeometry = ufbx_matrix_invert(&candidate);
-                const size_t      fit            = std::ranges::count_if(shared, [&](const ufbx_skin_cluster* cluster)
-                {
-                    const ufbx_matrix inverseBind = ufbx_matrix_mul(&cluster->geometry_to_bone, &meshToGeometry);
-                    return IsNear(skeleton.InverseBind[skeleton.JointOfNode[cluster->bone_node->typed_id]], inverseBind);
-                });
-                if (!best || fit > bestFit)
-                {
-                    best    = candidate;
-                    bestFit = fit;
+                const ufbx_matrix meshToGeometry =
+                    ufbx_matrix_invert(&candidate);
+                const size_t fit = std::ranges::count_if(
+                    shared, [&](const ufbx_skin_cluster *cluster) {
+                      const ufbx_matrix inverseBind = ufbx_matrix_mul(
+                          &cluster->geometry_to_bone, &meshToGeometry);
+                      return IsNear(
+                          skeleton
+                              .InverseBind[skeleton.JointOfNode
+                                               [cluster->bone_node->typed_id]],
+                          inverseBind);
+                    });
+                if (!best || fit > bestFit) {
+                  best = candidate;
+                  bestFit = fit;
                 }
                 if (fit == shared.size())
                 {
@@ -239,6 +231,18 @@ namespace ContentLoader
         }
     }
 
+    HM::Vector3 ToVector3(const ufbx_vec3& v)
+    {
+        return HM::Vector3(static_cast<float>(v.x), static_cast<float>(v.y), static_cast<float>(v.z));
+    }
+
+    HM::Quaternion ToQuaternion(const ufbx_quat& q)
+    {
+        return HM::Quaternion(static_cast<float>(q.x), static_cast<float>(q.y), static_cast<float>(q.z),
+                              static_cast<float>(q.w))
+            .Normalize();
+    }
+
     const ufbx_skin_deformer* FindFbxSkin(const ufbx_mesh& mesh)
     {
         const auto found = std::ranges::find_if(mesh.skin_deformers, [](const ufbx_skin_deformer* skin)
@@ -246,15 +250,9 @@ namespace ContentLoader
         return found != mesh.skin_deformers.end() ? *found : nullptr;
     }
 
-    FbxSkeleton FindFbxSkeleton(const ufbx_scene& scene, const std::string& path)
+    FbxSkeleton FindFbxJoints(const ufbx_scene& scene)
     {
-        FbxSkeleton skeleton;
-        skeleton.GeometryToMesh.reserve(scene.nodes.count);
-        for (const ufbx_node* node : scene.nodes)
-        {
-            skeleton.GeometryToMesh.push_back(node->geometry_to_world);
-        }
-
+        FbxSkeleton             skeleton;
         const std::vector<bool> joints = MarkJoints(scene);
         skeleton.JointOfNode.assign(scene.nodes.count, -1);
         // ufbx lists a node after its parent.
@@ -267,6 +265,20 @@ namespace ContentLoader
             skeleton.JointOfNode[node->typed_id] = static_cast<int32_t>(skeleton.Nodes.size());
             skeleton.Nodes.push_back(node);
             skeleton.Parents.push_back(node->parent != nullptr ? skeleton.JointOfNode[node->parent->typed_id] : -1);
+        }
+        return skeleton;
+    }
+
+    FbxSkeleton FindFbxSkeleton(const ufbx_scene& scene, const std::string& path)
+    {
+        FbxSkeleton skeleton = FindFbxJoints(scene);
+        skeleton.GeometryToMesh.reserve(scene.nodes.count);
+        for (const ufbx_node* node : scene.nodes)
+        {
+            skeleton.GeometryToMesh.push_back(node->geometry_to_world);
+        }
+        for (const ufbx_node* node : skeleton.Nodes)
+        {
             // A node no skin is bound to keeps its place in the file; the others are set below. Only what it carries is
             // placed by it, so any matrix does when it is scaled to nothing.
             skeleton.InverseBind.push_back(IsInvertible(node->node_to_world) ? ufbx_matrix_invert(&node->node_to_world)
