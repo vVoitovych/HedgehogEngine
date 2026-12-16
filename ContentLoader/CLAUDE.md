@@ -6,8 +6,8 @@ materials from glTF, HDR environments and their bake, DDS compressed textures, m
 `FS::FileSystemManager` and a path under `assets://` unless it names a mount, and logs once and returns nullopt on
 failure.
 Only `src/` includes `ufbx.h` (boundary rule 7), so no `api/` header names a ufbx type.
-`GetModelFormat` (`api/ModelFormat.hpp`, header-only) is the one place an extension names a model format, in any case;
-loaders dispatch on it.
+Loaders dispatch on `GetModelFormat` (`api/ModelFormat.hpp`, header-only), which tells model formats apart by extension
+in any case; never compare extensions by hand. Only `src/GltfModel` then tells `.glb` from `.gltf`.
 
 ## Meshes
 
