@@ -248,7 +248,7 @@ namespace FbxTest
         }
 
         // An image connected to each of a material's properties named. embedded is the content of one inside the file.
-        void AddTexture(int64_t material, const std::vector<std::string>& properties, const std::string& relative,
+        int64_t AddTexture(int64_t material, const std::vector<std::string>& properties, const std::string& relative,
                         const std::string& absolute = "", const std::string& embedded = "")
         {
             const int64_t id = NextId++;
@@ -260,12 +260,19 @@ namespace FbxTest
             }
             if (!embedded.empty())
             {
-                const int64_t video = NextId++;
-                Objects += "Video: " + std::to_string(video) + ", \"Video::Image\", \"Clip\" {\nType: \"Clip\"\nFilename: \"" +
-                           absolute + "\"\nRelativeFilename: \"" + relative + "\"\nContent: , \"" + Base64(embedded) +
-                           "\"\n}\n";
-                Connect(video, id);
+                Connect(AddVideo(relative, absolute, embedded), id);
             }
+            return id;
+        }
+
+        // The content of an image, which the textures it is connected to show.
+        int64_t AddVideo(const std::string& relative, const std::string& absolute, const std::string& embedded)
+        {
+            const int64_t id = NextId++;
+            Objects += "Video: " + std::to_string(id) + ", \"Video::Image\", \"Clip\" {\nType: \"Clip\"\nFilename: \"" +
+                       absolute + "\"\nRelativeFilename: \"" + relative + "\"\nContent: , \"" + Base64(embedded) +
+                       "\"\n}\n";
+            return id;
         }
 
         static std::string Number(const std::string& name, double value)

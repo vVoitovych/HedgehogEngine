@@ -10,6 +10,7 @@
 #include "test_gltf_builder.hpp"
 
 #include <string>
+#include <utility>
 #include <vector>
 
 using ContentLoader::LoadedEmbeddedImage;
@@ -42,7 +43,9 @@ namespace
         std::vector<LoadedEmbeddedImage> Load() const
         {
             Dir.WriteFile("Models/car.fbx", Builder.Build());
-            return ContentLoader::LoadEmbeddedImages("Models/car.fbx", FileSystem);
+            auto images = ContentLoader::LoadEmbeddedImages("Models/car.fbx", FileSystem);
+            REQUIRE(images.has_value());
+            return *std::move(images);
         }
 
         std::vector<std::string> LoadMaps() const
@@ -172,9 +175,65 @@ TEST_CASE("FBX embedded images - an unknown format is left out with a warning, a
 
     model.Dir.WriteFile("a.obj", "v 0 0 0\n");
     model.Dir.WriteFile("broken.fbx", "nothing");
-    CHECK(ContentLoader::LoadEmbeddedImages("a.obj", model.FileSystem).empty());
-    CHECK(ContentLoader::LoadEmbeddedImages("a.gltf", model.FileSystem).empty());
+    CHECK(ContentLoader::LoadEmbeddedImages("a.obj", model.FileSystem).value().empty());
+    CHECK(ContentLoader::LoadEmbeddedImages("a.gltf", model.FileSystem).value().empty());
     CHECK(log.Lines("[ERROR").empty());
-    CHECK(ContentLoader::LoadEmbeddedImages("broken.fbx", model.FileSystem).empty());
+    CHECK_FALSE(ContentLoader::LoadEmbeddedImages("broken.fbx", model.FileSystem).has_value());
     CHECK(log.Lines("[ERROR").size() == 1);
+}
+
+TEST_CASE("FBX embedded images - one stored in another format keeps its path, so the material and the caller agree")
+{
+    Model model;
+    model.Add("wood.png", JPG);
+    model.Dir.WriteFile("Models/car_wood.png", PNG);
+    const std::vector<LoadedEmbeddedImage> images = model.Load();
+    REQUIRE(images.size() == 1);
+    CHECK(images[0].Path == "assets://Models/car_wood.png");
+    CHECK(TextOf(images[0]) == JPG);
+    CHECK(model.LoadMaps() == std::vector<std::string>{ "assets://Models/car_wood.png" });
+}
+
+TEST_CASE("FBX embedded images - a content many names show is copied for each only up to a bound")
+{
+    Model         model;
+    const int64_t material = model.Builder.AddMaterial("Paint", model.Node);
+    const auto    addNames = [&](const std::string& content, int count)
+    {
+        const int64_t video = model.Builder.AddVideo("shared.png", "", content);
+        for (int i = 0; i < count; ++i)
+        {
+            const std::string name = std::to_string(content.size()) + "_" + std::to_string(i) + ".png";
+            model.Builder.Connect(video, model.Builder.AddTexture(material, {}, name));
+        }
+    };
+    addNames(PNG, 2);
+    {
+        const std::vector<LoadedEmbeddedImage> images = model.Load();
+        REQUIRE(images.size() == 2);
+        CHECK(images[0].Path != images[1].Path);
+        CHECK(TextOf(images[0]) == PNG);
+        CHECK(TextOf(images[1]) == PNG);
+    }
+    // 8 MB shown by 100 names would be 800 MB.
+    addNames(PNG + std::string(size_t{ 8 } << 20, 'x'), 100);
+    LogCapture log;
+    CHECK(model.Load().size() < 40);
+    CHECK(log.Lines("repeats its embedded images too often").size() == 1);
+}
+
+TEST_CASE("FBX embedded images - equal names are numbered in order, past a name that has the number already")
+{
+    Model model;
+    for (const char* name : { "a/wood.png", "a/wood_2.png", "b/wood.png", "c/wood.png" })
+    {
+        model.Add(name, PNG);
+    }
+    std::vector<std::string> paths;
+    for (const LoadedEmbeddedImage& image : model.Load())
+    {
+        paths.push_back(image.Path);
+    }
+    const std::string stem = "assets://Models/car_wood";
+    CHECK(paths == std::vector<std::string>{ stem + ".png", stem + "_2.png", stem + "_3.png", stem + "_4.png" });
 }

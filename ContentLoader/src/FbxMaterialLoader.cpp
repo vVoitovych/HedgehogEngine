@@ -10,7 +10,6 @@
 #include <exception>
 #include <filesystem>
 #include <string_view>
-#include <system_error>
 
 namespace ContentLoader
 {
@@ -106,7 +105,7 @@ namespace ContentLoader
                      Candidates(ToEnginePath(image->relative_filename), ToEnginePath(image->absolute_filename)))
                 {
                     std::string path = ResolveNextTo(m_VirtualPath, candidate);
-                    if (IsFile(path))
+                    if (IsFile(path, m_FileSystem))
                     {
                         return path;
                     }
@@ -114,13 +113,10 @@ namespace ContentLoader
                 // One embedded in the file is where LoadEmbeddedImages' caller stored it, in whichever format it has.
                 if (image->has_file && image->file_index < m_EmbeddedStems.size())
                 {
-                    for (const std::string_view extension : EMBEDDED_IMAGE_EXTENSIONS)
+                    std::string path = FindStoredImage(m_EmbeddedStems[image->file_index], m_FileSystem);
+                    if (!path.empty())
                     {
-                        std::string path = m_EmbeddedStems[image->file_index] + std::string(extension);
-                        if (IsFile(path))
-                        {
-                            return path;
-                        }
+                        return path;
                     }
                 }
                 Warn(slot, "image '" +
@@ -138,23 +134,6 @@ namespace ContentLoader
             }
 
         private:
-            // Not FileSystemManager::Exists, which takes a folder too and throws for a name too long to be a file's.
-            // Resolving a path throws when it is not text of the system's code page, as one in a double-byte code page
-            // is once a byte of a letter was taken for a slash.
-            bool IsFile(const std::string& virtualPath) const
-            {
-                try
-                {
-                    const auto      path = m_FileSystem.ResolvePhysical(virtualPath);
-                    std::error_code error;
-                    return path.has_value() && std::filesystem::is_regular_file(*path, error);
-                }
-                catch (const std::exception&)
-                {
-                    return false;
-                }
-            }
-
             // Where an image may be, best first. FBX files keep the paths of the artist's machine, so an absolute one
             // only gives a file name.
             static std::vector<std::string> Candidates(const std::string& relative, const std::string& absolute)

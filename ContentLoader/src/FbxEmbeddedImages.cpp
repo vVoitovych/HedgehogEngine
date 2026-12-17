@@ -1,10 +1,15 @@
 #include "FbxEmbeddedImages.hpp"
 
+#include "MaterialPath.hpp"
+
 #include "Logger/api/Logger.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <span>
+#include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace ContentLoader
@@ -12,6 +17,13 @@ namespace ContentLoader
     namespace
     {
         constexpr size_t MAX_NAME_LENGTH = 128;
+
+        // The formats an embedded image may have, which the engine's textures can.
+        constexpr std::array<std::string_view, 4> EXTENSIONS = { ".png", ".jpg", ".tga", ".bmp" };
+
+        // Textures of different names can show one content, which ufbx holds once and each gets a copy of. This bounds
+        // the copies, so that a small malformed file cannot exhaust the machine's memory.
+        constexpr size_t MAX_REPEATED_BYTES = size_t{ 256 } << 20;
 
         std::string_view StoredNameOf(const ufbx_texture_file& file)
         {
@@ -91,30 +103,49 @@ namespace ContentLoader
 
         // Every file counts, embedded or not, since a scene opened without its images cannot tell. Names that differ
         // only by case or extension are numbered too: Windows, or a content of another format, could make them one.
-        std::vector<std::string>        names(scene.texture_files.count);
-        std::unordered_set<std::string> taken;
+        std::vector<std::string>             names(scene.texture_files.count);
+        std::unordered_set<std::string>      taken;
+        std::unordered_map<std::string, int> nextNumbers; // of each name, so that many equal ones are not recounted
         for (const ufbx_texture_file& file : scene.texture_files)
         {
             const std::string name   = ToSafeName(StoredNameOf(file));
             std::string       unique = name;
-            for (int number = 2; !taken.insert(ToLower(unique)).second; ++number)
+            int&              number = nextNumbers.try_emplace(ToLower(name), 2).first->second;
+            while (!taken.insert(ToLower(unique)).second)
             {
-                unique = name + "_" + std::to_string(number);
+                unique = name + "_" + std::to_string(number++);
             }
             names[file.index] = model + "_" + unique;
         }
         return names;
     }
 
-    std::vector<LoadedEmbeddedImage> ReadFbxEmbeddedImages(const std::string& virtualPath, const std::string& path)
+    std::string FindStoredImage(const std::string& stem, const FS::FileSystemManager& fileSystem)
+    {
+        for (const std::string_view extension : EXTENSIONS)
+        {
+            std::string path = stem + std::string(extension);
+            if (IsFile(path, fileSystem))
+            {
+                return path;
+            }
+        }
+        return {};
+    }
+
+    std::optional<std::vector<LoadedEmbeddedImage>> ReadFbxEmbeddedImages(const std::string&           virtualPath,
+                                                                          const std::string&           path,
+                                                                          const FS::FileSystemManager& fileSystem)
     {
         const FbxScene scene = LoadFbxScene(path, FbxImages::Read);
         if (!scene)
         {
-            return {};
+            return std::nullopt;
         }
         std::vector<LoadedEmbeddedImage> images;
         const std::vector<std::string>   stems = MakeEmbeddedImageStems(virtualPath, *scene);
+        std::unordered_set<const void*>  contents;
+        size_t                           repeatedBytes = 0;
         for (const ufbx_texture_file& file : scene->texture_files)
         {
             if (file.content.size == 0)
@@ -130,7 +161,19 @@ namespace ContentLoader
                            "' is not a PNG, JPEG, TGA or BMP; it is skipped.");
                 continue;
             }
-            images.push_back({ stems[file.index] + std::string(extension), { bytes.begin(), bytes.end() } });
+            if (!contents.insert(file.content.data).second)
+            {
+                repeatedBytes += bytes.size();
+                if (repeatedBytes > MAX_REPEATED_BYTES)
+                {
+                    LOGWARNING("[Material] " + virtualPath +
+                               ": repeats its embedded images too often; the rest are skipped.");
+                    break;
+                }
+            }
+            std::string stored = FindStoredImage(stems[file.index], fileSystem);
+            images.push_back({ stored.empty() ? stems[file.index] + std::string(extension) : std::move(stored),
+                               { bytes.begin(), bytes.end() } });
         }
         return images;
     }

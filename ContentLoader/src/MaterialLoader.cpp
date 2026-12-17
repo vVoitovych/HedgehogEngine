@@ -30,21 +30,21 @@ namespace ContentLoader
         return std::nullopt;
     }
 
-    std::vector<LoadedEmbeddedImage> LoadEmbeddedImages(const std::string&           fileName,
-                                                        const FS::FileSystemManager& fileSystem)
+    std::optional<std::vector<LoadedEmbeddedImage>> LoadEmbeddedImages(const std::string&           fileName,
+                                                                       const FS::FileSystemManager& fileSystem)
     {
         const std::string virtualPath = FS::ToAssetVirtualPath(fileName);
         if (GetModelFormat(virtualPath) != ModelFormat::Fbx)
         {
-            return {};
+            return std::vector<LoadedEmbeddedImage>{};
         }
         const auto physPath = fileSystem.ResolvePhysical(virtualPath);
         if (!physPath)
         {
             LOGERROR("Cannot resolve model path: " + virtualPath);
-            return {};
+            return std::nullopt;
         }
-        return ReadFbxEmbeddedImages(virtualPath, physPath->string());
+        return ReadFbxEmbeddedImages(virtualPath, physPath->string(), fileSystem);
     }
 
     std::optional<std::vector<LoadedMaterial>> LoadGltfMaterials(const std::string&           fileName,
