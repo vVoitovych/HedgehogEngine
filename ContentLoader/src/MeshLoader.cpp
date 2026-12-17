@@ -2,14 +2,13 @@
 
 #include "api/AssetPrefetch.hpp"
 #include "api/MeshLods.hpp"
+#include "api/ModelFormat.hpp"
 
 #include "ObjLoader.hpp"
 #include "GltfMeshLoader.hpp"
 
 #include "FileSystem/api/PathUtils.hpp"
 #include "Logger/api/Logger.hpp"
-
-#include <filesystem>
 
 namespace ContentLoader
 {
@@ -26,17 +25,15 @@ namespace ContentLoader
             return std::nullopt;
         }
 
-        const std::string path      = physPath->string();
-        const std::string extension = std::filesystem::path(path).extension().string();
+        const std::string path = physPath->string();
 
         std::optional<LoadedMesh> mesh;
-        if (extension == ".obj")
-            mesh = LoadObj(path);
-        else if (extension == ".gltf" || extension == ".glb")
-            mesh = LoadGltfMesh(path);
-        else
+        switch (GetModelFormat(path))
         {
-            LOGERROR("Unsupported mesh file format: ", extension);
+        case ModelFormat::Obj:  mesh = LoadObj(path); break;
+        case ModelFormat::Gltf: mesh = LoadGltfMesh(path); break;
+        default:
+            LOGERROR("Unsupported mesh file format: ", virtualPath);
             return std::nullopt;
         }
         if (mesh)
