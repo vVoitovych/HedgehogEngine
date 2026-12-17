@@ -61,8 +61,9 @@ ScriptingTest checks these log lines, so changing the script that writes one bre
 | `Lods.yaml` | `LodGrid: spawned 400 helmets` |
 
 Shipped scenes have **no `Version` key** (HedgehogEngineTest checks it): saving one from the editor adds it, so remove
-it again before committing. `Models/DamagedHelmet/DamagedHelmet_Material_MR.material` must stay exactly what
-importing the helmet writes (HedgehogEngineTest re-imports and compares).
+it again before committing. `Models/DamagedHelmet/DamagedHelmet_Material_MR.material`,
+`Models/Fbx/Crate_Wood.material` and `Models/Fbx/Strip_Rubber.material` must stay exactly what importing their models
+writes (HedgehogEngineTest re-imports and compares).
 
 Physics scenes are Z-up. A joint to the world is written `ConnectedEntity: 18446744073709551615`
 (`ECS::INVALID_ENTITY`). `Navigation/Navigation.navmesh` must stay a bake of `Navigation.yaml`: HedgehogEngineTest

@@ -9,7 +9,8 @@ Strip.fbx   A 2 m high strip standing on its origin, skinned to two joints (Lowe
             Wave (2 s, to loop): Upper leans 40 degrees to either side.
 
 Both models are written as 3ds Max writes them, Z-up and in centimetres, which the engine turns into its own Y-up and
-metres. The files are ours and carry no third-party content.
+metres. The files are ours and carry no third-party content. They hold the least a reader needs, and have been read
+only by ufbx, the engine's own.
 
 .EXAMPLE
 powershell -ExecutionPolicy Bypass -File Tools\Fbx\make_fbx_samples.ps1
@@ -57,8 +58,11 @@ function Format-Geometry([long]$Id, $Polygons) {
         "ReferenceInformationType: `"Direct`"`n" + (Format-Array 'Normals' $normals) + "}`n" +
         "LayerElementUV: 0 {`nVersion: 101`nName: `"UV`"`nMappingInformationType: `"ByPolygonVertex`"`n" +
         "ReferenceInformationType: `"Direct`"`n" + (Format-Array 'UV' $uvs) + "}`n" +
+        "LayerElementMaterial: 0 {`nVersion: 101`nName: `"`"`nMappingInformationType: `"AllSame`"`n" +
+        "ReferenceInformationType: `"IndexToDirect`"`n" + (Format-Array 'Materials' @(0)) + "}`n" +
         "Layer: 0 {`nVersion: 100`nLayerElement:  {`nType: `"LayerElementNormal`"`nTypedIndex: 0`n}`n" +
-        "LayerElement:  {`nType: `"LayerElementUV`"`nTypedIndex: 0`n}`n}`n}`n"
+        "LayerElement:  {`nType: `"LayerElementUV`"`nTypedIndex: 0`n}`n" +
+        "LayerElement:  {`nType: `"LayerElementMaterial`"`nTypedIndex: 0`n}`n}`n}`n"
 }
 
 function Format-Node([long]$Id, [string]$Name, [string]$Type, $Translation) {
@@ -70,6 +74,11 @@ function Format-Material([long]$Id, [string]$Name, $Color) {
     return "Material: $Id, `"Material::$Name`", `"`" {`nVersion: 102`nShadingModel: `"phong`"`nMultiLayer: 0`n" +
         "Properties70:  {`n" + (Format-Property 'DiffuseColor' '"Color", "", "A"' $Color) +
         (Format-Property 'ShininessExponent' '"double", "Number", ""' @(20)) + "}`n}`n"
+}
+
+# What tells a bone's node from an empty one.
+function Format-BoneAttribute([long]$Id) {
+    return "NodeAttribute: $Id, `"NodeAttribute::`", `"LimbNode`" {`nTypeFlags: `"Skeleton`"`n}`n"
 }
 
 # Translation by z, as FBX writes a matrix.
@@ -185,16 +194,20 @@ function Write-Strip {
     $objects = (Format-Geometry 1 $polygons) + (Format-Node 2 'Strip' 'Mesh' @(0, 0, 0)) +
         (Format-Material 3 'Rubber' @(0.1, 0.35, 0.6)) +
         (Format-Node 4 'Lower' 'LimbNode' @(0, 0, 0)) + (Format-Node 5 'Upper' 'LimbNode' @(0, 0, 100)) +
+        (Format-BoneAttribute 15) + (Format-BoneAttribute 16) +
         "Deformer: 6, `"Deformer::`", `"Skin`" {`nVersion: 101`nLink_DeformAcuracy: 50`n}`n" +
         (& $cluster 7 $lower 0) + (& $cluster 8 $upper 100) +
         "AnimationStack: 9, `"AnimStack::Wave`", `"`" {`nProperties70:  {`n" +
         (Format-Property 'LocalStart' '"KTime", "Time", ""' @(0)) +
         (Format-Property 'LocalStop' '"KTime", "Time", ""' @($times[-1])) + "}`n}`n" +
         "AnimationLayer: 10, `"AnimLayer::Base`", `"`" {`n}`n" +
-        "AnimationCurveNode: 11, `"AnimCurveNode::R`", `"`" {`n}`n" +
+        "AnimationCurveNode: 11, `"AnimCurveNode::R`", `"`" {`nProperties70:  {`n" +
+        (Format-Property 'd|X' '"Number", "", "A"' @(0)) + (Format-Property 'd|Y' '"Number", "", "A"' @(0)) +
+        (Format-Property 'd|Z' '"Number", "", "A"' @(0)) + "}`n}`n" +
         (& $curve 12 $still) + (& $curve 13 @(0, 40, 0, -40, 0)) + (& $curve 14 $still)
     Write-Fbx 'Strip.fbx' $objects @(@(2, 0), @(1, 2), @(3, 2), @(4, 0), @(5, 4), @(6, 1), @(7, 6), @(4, 7), @(8, 6),
-        @(5, 8), @(10, 9), @(11, 10), @(11, 5, 'Lcl Rotation'), @(12, 11, 'd|X'), @(13, 11, 'd|Y'), @(14, 11, 'd|Z'))
+        @(5, 8), @(15, 4), @(16, 5), @(10, 9), @(11, 10),
+        @(11, 5, 'Lcl Rotation'), @(12, 11, 'd|X'), @(13, 11, 'd|Y'), @(14, 11, 'd|Z'))
 }
 
 New-Item -ItemType Directory -Force $OutDir | Out-Null

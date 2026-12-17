@@ -10,10 +10,13 @@
 #include "FileSystem/tests/test_helpers.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <ranges>
 #include <string>
+#include <utility>
 #include <vector>
 
 // FeatureTest's FBX samples (Assets/Models/Fbx, written by Tools/Fbx/make_fbx_samples.ps1), end to end.
@@ -46,6 +49,15 @@ namespace
             return mesh;
         }
     };
+
+    void CheckNear(const HM::Vector3& value, const HM::Vector3& expected)
+    {
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            CAPTURE(axis);
+            CHECK(std::abs(value[axis] - expected[axis]) < 1e-4f);
+        }
+    }
 
     void CheckBounds(const Mesh& mesh, const HM::Vector3& low, const HM::Vector3& high)
     {
@@ -88,17 +100,40 @@ TEST_CASE("FBX samples - the Z-up crate in centimetres is the OBJ cube's size, i
     }
 }
 
-TEST_CASE("FBX samples - the strip has its skeleton and its clip")
+TEST_CASE("FBX samples - the strip has its skeleton, and its clip leans the upper joint")
 {
     const FeatureTestFiles project;
     const Mesh             strip = project.Load("Models/Fbx/Strip.fbx");
     CheckBounds(strip, HM::Vector3(-0.25f, 0.0f, -0.1f), HM::Vector3(0.25f, 2.0f, 0.1f));
     REQUIRE(strip.GetSkeleton() != nullptr);
-    CHECK(strip.GetSkeleton()->JointNames.size() == 2);
+    const HedgehogAnimation::Skeleton& skeleton = *strip.GetSkeleton();
+    REQUIRE(skeleton.JointNames == std::vector<std::string>{ "Lower", "Upper" });
+    CHECK(skeleton.Parents == std::vector<int32_t>{ -1, 0 });
+    // The joints keep the file's axes, which the topmost one turns into the engine's.
+    const HM::Quaternion toEngine = skeleton.BindPose[0].Rotation;
+    CheckNear(toEngine * skeleton.BindPose[1].Translation, HM::Vector3(0.0f, 1.0f, 0.0f));
     CHECK(strip.GetJoints().size() == strip.GetPositions().size());
     REQUIRE(strip.GetAnimationClips().size() == 1);
-    CHECK(strip.GetAnimationClips()[0].Name == "Wave");
-    CHECK(strip.GetAnimationClips()[0].Duration == doctest::Approx(2.0f));
+    const HedgehogAnimation::AnimationClip& clip = strip.GetAnimationClips()[0];
+    CHECK(clip.Name == "Wave");
+    CHECK(clip.Duration == doctest::Approx(2.0f));
+
+    // The upper half points 40 degrees off the vertical after half a second, and to the other side after one and a
+    // half (the keys where it turns; ufbx drops those on a straight line).
+    const auto track = std::ranges::find(clip.Tracks, 1u, &HedgehogAnimation::JointTrack::Joint);
+    REQUIRE(track != clip.Tracks.end());
+    const auto directionAt = [&](float seconds)
+    {
+        const std::vector<float>& times = track->Rotation.Times;
+        const auto                key =
+            std::ranges::find_if(times, [seconds](float time) { return std::abs(time - seconds) < 1e-3f; });
+        REQUIRE(key != times.end());
+        return toEngine * (track->Rotation.Values[key - times.begin()] * HM::Vector3(0.0f, 0.0f, 1.0f));
+    };
+    const float sine   = 0.642788f;
+    const float cosine = 0.766044f;
+    CheckNear(directionAt(0.5f), HM::Vector3(sine, cosine, 0.0f));
+    CheckNear(directionAt(1.5f), HM::Vector3(-sine, cosine, 0.0f));
 }
 
 TEST_CASE("FBX samples - the shipped materials are what importing the models writes")

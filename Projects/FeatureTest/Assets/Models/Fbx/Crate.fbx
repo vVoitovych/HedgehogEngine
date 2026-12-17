@@ -43,6 +43,15 @@ UV: *48 {
 a: 0,0,0.5,0,0.5,1,0,1,0,0,0.5,0,0.5,1,0,1,0,0,0.5,0,0.5,1,0,1,0,0,0.5,0,0.5,1,0,1,0.5,0,1,0,1,1,0.5,1,0.5,1,1,1,1,0,0.5,0
 }
 }
+LayerElementMaterial: 0 {
+Version: 101
+Name: ""
+MappingInformationType: "AllSame"
+ReferenceInformationType: "IndexToDirect"
+Materials: *1 {
+a: 0
+}
+}
 Layer: 0 {
 Version: 100
 LayerElement:  {
@@ -51,6 +60,10 @@ TypedIndex: 0
 }
 LayerElement:  {
 Type: "LayerElementUV"
+TypedIndex: 0
+}
+LayerElement:  {
+Type: "LayerElementMaterial"
 TypedIndex: 0
 }
 }

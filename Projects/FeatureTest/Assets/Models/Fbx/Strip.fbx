@@ -43,6 +43,15 @@ UV: *272 {
 a: 0,0,1,0,1,0.125,0,0.125,0,0,1,0,1,0.125,0,0.125,0,0,1,0,1,0.125,0,0.125,0,0,1,0,1,0.125,0,0.125,0,0.125,1,0.125,1,0.25,0,0.25,0,0.125,1,0.125,1,0.25,0,0.25,0,0.125,1,0.125,1,0.25,0,0.25,0,0.125,1,0.125,1,0.25,0,0.25,0,0.25,1,0.25,1,0.375,0,0.375,0,0.25,1,0.25,1,0.375,0,0.375,0,0.25,1,0.25,1,0.375,0,0.375,0,0.25,1,0.25,1,0.375,0,0.375,0,0.375,1,0.375,1,0.5,0,0.5,0,0.375,1,0.375,1,0.5,0,0.5,0,0.375,1,0.375,1,0.5,0,0.5,0,0.375,1,0.375,1,0.5,0,0.5,0,0.5,1,0.5,1,0.625,0,0.625,0,0.5,1,0.5,1,0.625,0,0.625,0,0.5,1,0.5,1,0.625,0,0.625,0,0.5,1,0.5,1,0.625,0,0.625,0,0.625,1,0.625,1,0.75,0,0.75,0,0.625,1,0.625,1,0.75,0,0.75,0,0.625,1,0.625,1,0.75,0,0.75,0,0.625,1,0.625,1,0.75,0,0.75,0,0.75,1,0.75,1,0.875,0,0.875,0,0.75,1,0.75,1,0.875,0,0.875,0,0.75,1,0.75,1,0.875,0,0.875,0,0.75,1,0.75,1,0.875,0,0.875,0,0.875,1,0.875,1,1,0,1,0,0.875,1,0.875,1,1,0,1,0,0.875,1,0.875,1,1,0,1,0,0.875,1,0.875,1,1,0,1,0,0,1,0,1,1,0,1,0,1,1,1,1,0,0,0
 }
 }
+LayerElementMaterial: 0 {
+Version: 101
+Name: ""
+MappingInformationType: "AllSame"
+ReferenceInformationType: "IndexToDirect"
+Materials: *1 {
+a: 0
+}
+}
 Layer: 0 {
 Version: 100
 LayerElement:  {
@@ -51,6 +60,10 @@ TypedIndex: 0
 }
 LayerElement:  {
 Type: "LayerElementUV"
+TypedIndex: 0
+}
+LayerElement:  {
+Type: "LayerElementMaterial"
 TypedIndex: 0
 }
 }
@@ -81,6 +94,12 @@ Version: 232
 Properties70:  {
 P: "Lcl Translation", "Lcl Translation", "", "A",0,0,100
 }
+}
+NodeAttribute: 15, "NodeAttribute::", "LimbNode" {
+TypeFlags: "Skeleton"
+}
+NodeAttribute: 16, "NodeAttribute::", "LimbNode" {
+TypeFlags: "Skeleton"
 }
 Deformer: 6, "Deformer::", "Skin" {
 Version: 101
@@ -125,6 +144,11 @@ P: "LocalStop", "KTime", "Time", "",92372316000
 AnimationLayer: 10, "AnimLayer::Base", "" {
 }
 AnimationCurveNode: 11, "AnimCurveNode::R", "" {
+Properties70:  {
+P: "d|X", "Number", "", "A",0
+P: "d|Y", "Number", "", "A",0
+P: "d|Z", "Number", "", "A",0
+}
 }
 AnimationCurve: 12, "AnimCurve::", "" {
 Default: 0
@@ -195,6 +219,8 @@ C: "OO",7,6
 C: "OO",4,7
 C: "OO",8,6
 C: "OO",5,8
+C: "OO",15,4
+C: "OO",16,5
 C: "OO",10,9
 C: "OO",11,10
 C: "OP",11,5, "Lcl Rotation"
