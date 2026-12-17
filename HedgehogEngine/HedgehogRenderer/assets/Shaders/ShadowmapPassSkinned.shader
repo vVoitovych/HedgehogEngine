@@ -1,5 +1,5 @@
 # ShadowmapPass.shader for skinned casters. The vertex work is the skinned depth prepass's
-# (viewProj * model * skin * position), so its layout and vertex shader are shared.
+# (viewProj * ((model * skin) * position)), so its layout and vertex shader are shared.
 pipeline_layout: ../Pipelines/DepthPrepassSkinned.pl
 vertex_description: ../VertexDescriptions/SkinnedPositionOnly.vdes
 

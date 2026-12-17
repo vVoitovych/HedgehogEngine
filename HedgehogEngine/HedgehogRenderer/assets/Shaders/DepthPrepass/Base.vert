@@ -13,8 +13,13 @@ layout( push_constant ) uniform constants
 	mat4 model;
 } PushConstants;
 
+// Forward tests less_or_equal against this depth: the same expressions as GraphForward/Base.vert, and
+// invariant in both, so both passes round alike.
+invariant gl_Position;
+
 void main()
 {
-	gl_Position = ubo.viewProj * PushConstants.model * vec4(inPosition, 1.0f);
+	const vec4 worldPosition = PushConstants.model * vec4(inPosition, 1.0f);
+	gl_Position = ubo.viewProj * worldPosition;
 }
 
