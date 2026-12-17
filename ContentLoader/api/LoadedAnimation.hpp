@@ -39,7 +39,7 @@ namespace ContentLoader
     struct LoadedAnimationClip
     {
         std::string                     Name;
-        float                           Duration = 0.0f; // the latest key time of any channel
+        float                           Duration = 0.0f; // glTF: the latest key time; FBX: the stack's range, if any
         std::vector<LoadedJointChannel> Channels;        // by joint index, one per animated joint
     };
 }

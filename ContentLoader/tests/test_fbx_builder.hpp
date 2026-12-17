@@ -65,6 +65,15 @@ namespace FbxTest
         std::optional<HM::Matrix4x4> BindToWorld;
     };
 
+    // Linear keys of one of a node's Lcl properties.
+    struct FbxKeys
+    {
+        int64_t                  Node = 0;
+        std::string              Property;
+        std::vector<double>      Seconds;
+        std::vector<HM::Vector3> Values;
+    };
+
     inline HM::Matrix4x4 ToMatrix(const FbxTransform& transform)
     {
         const HM::Vector3& t = transform.Translation;
@@ -186,6 +195,43 @@ namespace FbxTest
             return skin;
         }
 
+        // An animation stack of one layer, lasting from begin to end in seconds.
+        void AddClip(const std::string& name, double begin, double end, const std::vector<FbxKeys>& channels)
+        {
+            const int64_t stack = NextId++;
+            const int64_t layer = NextId++;
+            Objects += "AnimationStack: " + std::to_string(stack) + ", \"AnimStack::" + name +
+                       "\", \"\" {\nProperties70:  {\nP: \"LocalStart\", \"KTime\", \"Time\", \"\"," +
+                       std::to_string(Ticks(begin)) + "\nP: \"LocalStop\", \"KTime\", \"Time\", \"\"," +
+                       std::to_string(Ticks(end)) + "\n}\n}\nAnimationLayer: " + std::to_string(layer) +
+                       ", \"AnimLayer::Base\", \"\" {\n}\n";
+            Connect(layer, stack);
+            for (const FbxKeys& keys : channels)
+            {
+                const int64_t node = NextId++;
+                Objects += "AnimationCurveNode: " + std::to_string(node) + ", \"AnimCurveNode::\", \"\" {\n}\n";
+                Connect(node, layer);
+                ConnectProperty(node, keys.Node, keys.Property);
+                for (size_t axis = 0; axis < 3; ++axis)
+                {
+                    std::vector<int64_t> times;
+                    std::vector<float>   values;
+                    for (size_t key = 0; key < keys.Seconds.size(); ++key)
+                    {
+                        times.push_back(Ticks(keys.Seconds[key]));
+                        values.push_back(keys.Values[key][axis]);
+                    }
+                    const int64_t curve = NextId++;
+                    Objects += "AnimationCurve: " + std::to_string(curve) +
+                               ", \"AnimCurve::\", \"\" {\nDefault: 0\nKeyVer: 4008\n" + Array("KeyTime", times) +
+                               Array("KeyValueFloat", values) + Array("KeyAttrFlags", std::vector<int>{ LINEAR_KEY }) +
+                               Array("KeyAttrDataFloat", std::vector<int>{ 0, 0, 0, 0 }) +
+                               Array("KeyAttrRefCount", std::vector<size_t>{ times.size() }) + "}\n";
+                    ConnectProperty(curve, node, std::string("d|") + "XYZ"[axis]);
+                }
+            }
+        }
+
         // Joins a node's material slots in the order they are added.
         int64_t AddMaterial(const std::string& name, int64_t node)
         {
@@ -212,6 +258,17 @@ namespace FbxTest
         }
 
     private:
+        static constexpr int LINEAR_KEY = 4;
+
+        // FBX counts time in these.
+        static int64_t Ticks(double seconds) { return static_cast<int64_t>(seconds * 46186158000.0); }
+
+        void ConnectProperty(int64_t child, int64_t parent, const std::string& property)
+        {
+            Connections += "C: \"OP\"," + std::to_string(child) + "," + std::to_string(parent) + ", \"" + property +
+                           "\"\n";
+        }
+
         static std::vector<float> Elements(const HM::Matrix4x4& matrix)
         {
             std::vector<float> elements;

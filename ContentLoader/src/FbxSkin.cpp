@@ -10,18 +10,6 @@ namespace ContentLoader
 {
     namespace
     {
-        HM::Quaternion ToQuaternion(const ufbx_quat& q)
-        {
-            return HM::Quaternion(static_cast<float>(q.x), static_cast<float>(q.y), static_cast<float>(q.z),
-                                  static_cast<float>(q.w))
-                .Normalize();
-        }
-
-        HM::Vector3 ToVector3(const ufbx_vec3& v)
-        {
-            return HM::Vector3(static_cast<float>(v.x), static_cast<float>(v.y), static_cast<float>(v.z));
-        }
-
         std::string JointName(const ufbx_node& node)
         {
             return node.is_scale_helper ? JointName(*node.parent) + " (scale)"
@@ -239,6 +227,18 @@ namespace ContentLoader
         }
     }
 
+    HM::Vector3 ToVector3(const ufbx_vec3& v)
+    {
+        return HM::Vector3(static_cast<float>(v.x), static_cast<float>(v.y), static_cast<float>(v.z));
+    }
+
+    HM::Quaternion ToQuaternion(const ufbx_quat& q)
+    {
+        return HM::Quaternion(static_cast<float>(q.x), static_cast<float>(q.y), static_cast<float>(q.z),
+                              static_cast<float>(q.w))
+            .Normalize();
+    }
+
     const ufbx_skin_deformer* FindFbxSkin(const ufbx_mesh& mesh)
     {
         const auto found = std::ranges::find_if(mesh.skin_deformers, [](const ufbx_skin_deformer* skin)
@@ -246,15 +246,9 @@ namespace ContentLoader
         return found != mesh.skin_deformers.end() ? *found : nullptr;
     }
 
-    FbxSkeleton FindFbxSkeleton(const ufbx_scene& scene, const std::string& path)
+    FbxSkeleton FindFbxJoints(const ufbx_scene& scene)
     {
-        FbxSkeleton skeleton;
-        skeleton.GeometryToMesh.reserve(scene.nodes.count);
-        for (const ufbx_node* node : scene.nodes)
-        {
-            skeleton.GeometryToMesh.push_back(node->geometry_to_world);
-        }
-
+        FbxSkeleton             skeleton;
         const std::vector<bool> joints = MarkJoints(scene);
         skeleton.JointOfNode.assign(scene.nodes.count, -1);
         // ufbx lists a node after its parent.
@@ -267,6 +261,20 @@ namespace ContentLoader
             skeleton.JointOfNode[node->typed_id] = static_cast<int32_t>(skeleton.Nodes.size());
             skeleton.Nodes.push_back(node);
             skeleton.Parents.push_back(node->parent != nullptr ? skeleton.JointOfNode[node->parent->typed_id] : -1);
+        }
+        return skeleton;
+    }
+
+    FbxSkeleton FindFbxSkeleton(const ufbx_scene& scene, const std::string& path)
+    {
+        FbxSkeleton skeleton = FindFbxJoints(scene);
+        skeleton.GeometryToMesh.reserve(scene.nodes.count);
+        for (const ufbx_node* node : scene.nodes)
+        {
+            skeleton.GeometryToMesh.push_back(node->geometry_to_world);
+        }
+        for (const ufbx_node* node : skeleton.Nodes)
+        {
             // A node no skin is bound to keeps its place in the file; the others are set below. Only what it carries is
             // placed by it, so any matrix does when it is scaled to nothing.
             skeleton.InverseBind.push_back(IsInvertible(node->node_to_world) ? ufbx_matrix_invert(&node->node_to_world)
@@ -296,7 +304,26 @@ namespace ContentLoader
     ufbx_transform JointLocalTransform(const FbxSkeleton& skeleton, size_t joint)
     {
         const ufbx_node& node = *skeleton.Nodes[joint];
-        return skeleton.Parents[joint] >= 0 ? node.local_transform : ufbx_matrix_to_transform(&node.node_to_world);
+        if (skeleton.Parents[joint] >= 0)
+        {
+            return node.local_transform;
+        }
+        ufbx_quat rotation = node.local_transform.rotation;
+        for (const ufbx_node* above = node.parent; above != nullptr; above = above->parent)
+        {
+            rotation = ufbx_quat_mul(above->local_transform.rotation, rotation);
+        }
+        return ToJointTransform(node.node_to_world, rotation);
+    }
+
+    ufbx_transform ToJointTransform(const ufbx_matrix& matrix, const ufbx_quat& rotation)
+    {
+        ufbx_transform transform = ufbx_matrix_to_transform(&matrix);
+        if (!IsInvertible(matrix))
+        {
+            transform.rotation = rotation;
+        }
+        return transform;
     }
 
     LoadedSkin ToLoadedSkin(const FbxSkeleton& skeleton)

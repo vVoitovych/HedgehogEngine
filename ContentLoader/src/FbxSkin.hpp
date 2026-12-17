@@ -2,6 +2,9 @@
 
 #include "api/LoadedData.hpp"
 
+#include "HedgehogMath/api/Quaternion.hpp"
+#include "HedgehogMath/api/Vector.hpp"
+
 #include "ufbx.h"
 
 #include <cstdint>
@@ -35,7 +38,10 @@ namespace ContentLoader
     // The skin a mesh is drawn with, or null: its first that is bound to any node.
     const ufbx_skin_deformer* FindFbxSkin(const ufbx_mesh& mesh);
 
-    // Without joints for a file without skins. Warns once when meshes bind their shared joints so that no
+    // The joints alone, without InverseBind and GeometryToMesh: all a clip needs. None in a file without skins.
+    FbxSkeleton FindFbxJoints(const ufbx_scene& scene);
+
+    // The joints and how meshes are bound to them. Warns once when meshes bind their shared joints so that no
     // placement fits them all; the first bind of each joint is kept.
     FbxSkeleton FindFbxSkeleton(const ufbx_scene& scene, const std::string& path);
 
@@ -45,6 +51,13 @@ namespace ContentLoader
     // A joint's transform relative to its parent joint. A topmost joint's holds the nodes above it too, without the
     // shear that one scaled unevenly gives a turned joint.
     ufbx_transform JointLocalTransform(const FbxSkeleton& skeleton, size_t joint);
+
+    // A joint's matrix taken apart. rotation is the product of the rotations that made it, used when a zero scale
+    // leaves none to be read from the matrix.
+    ufbx_transform ToJointTransform(const ufbx_matrix& matrix, const ufbx_quat& rotation);
+
+    HM::Vector3    ToVector3(const ufbx_vec3& v);
+    HM::Quaternion ToQuaternion(const ufbx_quat& q);
 
     LoadedSkin ToLoadedSkin(const FbxSkeleton& skeleton);
 }
