@@ -2,11 +2,15 @@
 
 #include "HedgehogEngine/api/ECS/components/MeshComponent.hpp"
 #include "HedgehogEngine/api/ECS/components/TransformComponent.hpp"
+#include "HedgehogEngine/api/Containers/Mesh.hpp"
+#include "HedgehogEngine/api/Containers/MeshContainer.hpp"
 #include "HedgehogEngine/api/EngineContext.hpp"
 #include "HedgehogEngine/api/Events/SceneEvents.hpp"
+#include "HedgehogEngine/api/Resource/ResourceCatalog.hpp"
 #include "HedgehogEngine/api/Scene/SceneManager.hpp"
 
 #include "ContentLoader/api/AssetPrefetch.hpp"
+#include "ContentLoader/tests/test_fbx_builder.hpp"
 
 #include "ECS/api/ECS.hpp"
 #include "FileSystem/api/FileSystem.hpp"
@@ -15,6 +19,7 @@
 #include "Logger/api/Logger.hpp"
 
 #include <chrono>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -172,6 +177,55 @@ TEST_CASE("Async scene load - the current scene plays on, then the swap equals a
 
     REQUIRE(world.Context.Stop());
     CHECK(world.Scenes.GetScenePath() == "scenes://A.yaml");
+}
+
+TEST_CASE("Async scene load - every model format is prefetched, and the swap takes it")
+{
+    AsyncWorld          world;
+    FbxTest::FbxBuilder builder;
+    builder.AddMeshNode("Box", builder.AddMesh(FbxTest::Box(HM::Vector3(1.0f, 1.0f, 1.0f))));
+    world.Dir.WriteFile("Models/box.FBX", builder.Build());
+    const std::string helmet = "Projects/FeatureTest/Assets/Models/DamagedHelmet/DamagedHelmet";
+    // tests/ -> HedgehogEngine/ -> HedgehogEngine/ -> repository root.
+    const std::filesystem::path root =
+        std::filesystem::path(__FILE__).parent_path().parent_path().parent_path().parent_path();
+    for (const char* extension : { ".gltf", ".bin" })
+    {
+        std::filesystem::copy_file(root / (helmet + extension),
+                                   world.Dir.Path() / (std::string("Models/DamagedHelmet") + extension));
+    }
+    for (const std::string name : { "box.FBX", "tri.obj", "DamagedHelmet.gltf" })
+    {
+        CAPTURE(name);
+        const std::string mesh = "scenes://Models/" + name;
+        world.Scenes.ResetScene();
+        world.Scenes.SetSceneName("C");
+        MeshComponent component;
+        component.MeshPath = mesh;
+        world.Context.GetECS().AddComponent(world.Scenes.CreateGameObject(), component);
+        REQUIRE(world.Scenes.SaveScene((world.Dir.Path() / "C.yaml").string()));
+        REQUIRE(world.Scenes.LoadScene((world.Dir.Path() / "A.yaml").string()));
+        REQUIRE(world.Context.Play());
+        REQUIRE(world.Context.RequestSceneLoad("scenes://C.yaml", true));
+        for (int i = 0; i < 10000 && world.Context.GetSceneLoadProgress().value_or(0.0f) < 1.0f; ++i)
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        CHECK(ContentLoader::GetPrefetchedBytes() > 0);
+
+        // From here on only the prefetched copy can give the mesh.
+        world.Dir.WriteFile("Models/" + name, "no model");
+        LogCapture log;
+        REQUIRE(world.FramesUntilLoaded() > 0);
+        world.Frame();
+        const MeshContainer&        meshes = world.Context.GetResourceCatalog().GetMeshContainer();
+        const std::optional<size_t> index  = meshes.FindMesh(mesh);
+        REQUIRE(index.has_value());
+        CHECK(meshes.GetMesh(*index).GetIndexCount() > 0);
+        CHECK(log.Count("[ERROR") == 0);
+        CHECK(ContentLoader::GetPrefetchedBytes() == 0);
+        REQUIRE(world.Context.Stop());
+    }
 }
 
 TEST_CASE("Async scene load - Stop or a later request mid-load leaves no job and no prefetched bytes")
