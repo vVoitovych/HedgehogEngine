@@ -363,38 +363,8 @@ TEST_CASE("FBX materials - a missing image is left out with one warning, even wh
     CHECK(IsNear(ModelFolder(builder).Load().front().EmissiveFactor, HM::Vector3(0.0f, 0.0f, 0.0f)));
 }
 
-TEST_CASE("LoadMaterials - reads glTF as LoadGltfMaterials does, and refuses an OBJ")
+TEST_CASE("LoadMaterials - an OBJ and a missing FBX give nothing with one error")
 {
-    // tests/ -> ContentLoader/ -> repository root.
-    const std::filesystem::path assets =
-        std::filesystem::path(__FILE__).parent_path().parent_path().parent_path() / "Projects/FeatureTest/Assets";
-    FS::FileSystemManager fileSystem;
-    GltfTest::MountAssets(fileSystem, assets);
-    const std::string helmet = "Models/DamagedHelmet/DamagedHelmet.gltf";
-    const auto        any    = ContentLoader::LoadMaterials(helmet, fileSystem);
-    const auto        gltf   = ContentLoader::LoadGltfMaterials(helmet, fileSystem);
-    REQUIRE(any.has_value());
-    REQUIRE(gltf.has_value());
-    REQUIRE(any->size() == 1);
-    REQUIRE(gltf->size() == 1);
-    const LoadedMaterial& a = any->front();
-    const LoadedMaterial& b = gltf->front();
-    CHECK(a.Name == b.Name);
-    CHECK(IsNear(a.BaseColorFactor, b.BaseColorFactor));
-    CHECK(IsNear(a.EmissiveFactor, b.EmissiveFactor));
-    CHECK(a.Metallic == b.Metallic);
-    CHECK(a.Roughness == b.Roughness);
-    CHECK(a.NormalScale == b.NormalScale);
-    CHECK(a.OcclusionStrength == b.OcclusionStrength);
-    CHECK(a.AlphaMode == b.AlphaMode);
-    CHECK(a.AlphaCutoff == b.AlphaCutoff);
-    CHECK(a.DoubleSided == b.DoubleSided);
-    CHECK(a.BaseColorMap == b.BaseColorMap);
-    CHECK(a.MetallicRoughnessMap == b.MetallicRoughnessMap);
-    CHECK(a.NormalMap == b.NormalMap);
-    CHECK(a.OcclusionMap == b.OcclusionMap);
-    CHECK(a.EmissiveMap == b.EmissiveMap);
-
     TempDir dir;
     dir.WriteFile("mesh.obj", "v 0 0 0\n");
     FS::FileSystemManager temporary;

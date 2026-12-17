@@ -78,7 +78,7 @@ TEST_CASE("glTF materials - every material in file order, with its values and ma
     MaterialFile file("Models/Car/car.gltf", builder.Gltf(rest));
 
     LogCapture log;
-    const auto materials = ContentLoader::LoadGltfMaterials("Models/Car/car.gltf", file.FileSystem);
+    const auto materials = ContentLoader::LoadMaterials("Models/Car/car.gltf", file.FileSystem);
     REQUIRE(materials.has_value());
     CHECK(log.Lines("[WARNING").empty());
     CHECK(log.Lines("[ERROR").empty());
@@ -116,7 +116,7 @@ TEST_CASE("glTF materials - every material in file order, with its values and ma
 
     // The same file binary, and through its full virtual path.
     MaterialFile binary("car.glb", builder.Glb(rest));
-    const auto   fromGlb = ContentLoader::LoadGltfMaterials("assets://car.glb", binary.FileSystem);
+    const auto   fromGlb = ContentLoader::LoadMaterials("assets://car.glb", binary.FileSystem);
     REQUIRE(fromGlb.has_value());
     REQUIRE(fromGlb->size() == 2);
     CHECK((*fromGlb)[0].BaseColorMap == "assets://maps/albedo.png");
@@ -135,7 +135,7 @@ TEST_CASE("glTF materials - alpha mode, cutoff and double-sidedness, with glTF's
     MaterialFile file("alpha.gltf", builder.Gltf(rest));
 
     LogCapture log;
-    const auto materials = ContentLoader::LoadGltfMaterials("alpha.gltf", file.FileSystem);
+    const auto materials = ContentLoader::LoadMaterials("alpha.gltf", file.FileSystem);
     REQUIRE(materials.has_value());
     REQUIRE(materials->size() == 5);
 
@@ -170,7 +170,7 @@ TEST_CASE("glTF materials - an embedded image is skipped and a second UV set war
     MaterialFile file("mixed.gltf", builder.Gltf(rest));
 
     LogCapture log;
-    const auto materials = ContentLoader::LoadGltfMaterials("mixed.gltf", file.FileSystem);
+    const auto materials = ContentLoader::LoadMaterials("mixed.gltf", file.FileSystem);
     REQUIRE(materials.has_value());
     REQUIRE(materials->size() == 1);
     const LoadedMaterial& mixed = materials->front();
@@ -218,7 +218,7 @@ TEST_CASE("glTF materials - a mesh keeps its first primitive's material, with on
         const auto   mesh = ContentLoader::LoadMesh("none.gltf", file.FileSystem);
         REQUIRE(mesh.has_value());
         CHECK(mesh->MaterialIndex == -1);
-        const auto materials = ContentLoader::LoadGltfMaterials("none.gltf", file.FileSystem);
+        const auto materials = ContentLoader::LoadMaterials("none.gltf", file.FileSystem);
         REQUIRE(materials.has_value());
         CHECK(materials->empty());
     }
@@ -232,7 +232,7 @@ TEST_CASE("glTF materials - a missing file, an OBJ and broken JSON each give not
     {
         CAPTURE(name);
         LogCapture log;
-        CHECK_FALSE(ContentLoader::LoadGltfMaterials(name, file.FileSystem).has_value());
+        CHECK_FALSE(ContentLoader::LoadMaterials(name, file.FileSystem).has_value());
         CHECK(log.Lines("[ERROR").size() == 1);
     }
 }
@@ -246,7 +246,7 @@ TEST_CASE("glTF materials - DamagedHelmet reads as Material_MR with its five map
     MountAssets(fileSystem, assets);
 
     LogCapture log;
-    const auto materials = ContentLoader::LoadGltfMaterials("Models/DamagedHelmet/DamagedHelmet.gltf", fileSystem);
+    const auto materials = ContentLoader::LoadMaterials("Models/DamagedHelmet/DamagedHelmet.gltf", fileSystem);
     REQUIRE(materials.has_value());
     CHECK(log.Lines("[WARNING").empty());
     REQUIRE(materials->size() == 1);

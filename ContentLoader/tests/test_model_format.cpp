@@ -1,12 +1,10 @@
 #include "doctest/doctest/doctest.h"
 
-#include "ContentLoader/api/MaterialLoader.hpp"
 #include "ContentLoader/api/MeshLoader.hpp"
 #include "ContentLoader/api/ModelFormat.hpp"
 
 #include "FileSystem/api/FileSystemManager.hpp"
 #include "FileSystem/tests/test_helpers.hpp"
-#include "HedgehogScripting/tests/test_log_capture.hpp"
 
 #include "test_gltf_builder.hpp"
 
@@ -66,24 +64,5 @@ TEST_CASE("Model format - a mesh loads whatever the case of its extension")
         REQUIRE(mesh.has_value());
         CHECK(mesh->vertices.size() == 3);
         CHECK(mesh->indices.size() == 3);
-    }
-}
-
-TEST_CASE("Model format - a loader that does not read FBX says so once and gives nothing")
-{
-    TempDir dir;
-    dir.WriteFile("car.fbx", "; FBX 7.4.0 project file\n");
-    FS::FileSystemManager fileSystem;
-    MountAssets(fileSystem, dir.Path());
-
-    const auto checkRefused = [](const LogCapture& log)
-    {
-        CHECK(log.Lines("[ERROR").size() == 1);
-        CHECK(log.Lines("assets://car.fbx").size() == 1);
-    };
-    {
-        LogCapture log;
-        CHECK_FALSE(ContentLoader::LoadGltfMaterials("car.fbx", fileSystem).has_value());
-        checkRefused(log);
     }
 }

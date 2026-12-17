@@ -65,7 +65,7 @@ until its write time changes. Hot reload polls at most once a second (`ReloadCha
 - Model material import (`api/Assets/ModelMaterialImport.hpp`, glTF and FBX): writes `<stem>_<name>.material` beside
   the file and **never overwrites an existing one**, so user edits survive re-import. Names that would share a file,
   case ignored, are numbered in the file's order. An FBX's embedded images are written beside it first, under the same
-  rule. `ImportGltfMaterials` is the same for glTF alone, until HE-539.
+  rule.
 - Meshes keep skeleton, clips, tangents, joints, weights and LOD index lists for the renderer.
 - Engine default content is `engine://Content/...` (`MeshSystem::sDefaultMeshPath`, the cells texture);
   `GetEngineRuntimeAssets()` lists everything the runtime loads whatever the scene, for the Cooker.

@@ -46,15 +46,4 @@ namespace ContentLoader
         }
         return ReadFbxEmbeddedImages(virtualPath, physPath->string(), fileSystem);
     }
-
-    std::optional<std::vector<LoadedMaterial>> LoadGltfMaterials(const std::string&           fileName,
-                                                                 const FS::FileSystemManager& fileSystem)
-    {
-        if (GetModelFormat(fileName) == ModelFormat::Fbx)
-        {
-            LOGERROR("Not a glTF file: " + FS::ToAssetVirtualPath(fileName));
-            return std::nullopt;
-        }
-        return LoadMaterials(fileName, fileSystem);
-    }
 }
