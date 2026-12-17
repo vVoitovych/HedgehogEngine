@@ -9,6 +9,7 @@
 #include "FileSystem/api/FileSystem.hpp"
 #include "FileSystem/api/FileSystemManager.hpp"
 #include "FileSystem/tests/test_helpers.hpp"
+#include "Logger/api/Logger.hpp"
 
 #include <filesystem>
 #include <memory>
@@ -131,6 +132,51 @@ TEST_CASE("Model material import - materials that shared a file before keep it f
     const ModelMaterialImportResult result = ImportModelMaterials("Models/Car/car.fbx", project.FileSystem);
     CHECK(result.Written == std::vector<std::string>{ "assets://Models/Car/car_paint_2.material" });
     CHECK(project.Read("assets://Models/Car/car_Paint.material").roughness == 0.125f);
+}
+
+TEST_CASE("Model material import - an embedded image is written once, and the material names it")
+{
+    using namespace std::string_literals;
+    const std::string png = "\x89PNG\r\n\x1A\n and the rest"s;
+    const CarProject  project({ "Paint" });
+    FbxBuilder        builder;
+    const int64_t node = builder.AddMeshNode("Body", builder.AddMesh(FbxTest::Box(HM::Vector3(1.0f, 1.0f, 1.0f))));
+    builder.AddTexture(builder.AddMaterial("Skin", node), { "DiffuseColor" }, "skin.png", "", png);
+    project.Dir.WriteFile("Models/Hero/hero.fbx", builder.Build());
+
+    const ModelMaterialImportResult first = ImportModelMaterials("Models\\Hero\\hero.fbx", project.FileSystem);
+    CHECK(first.Written == std::vector<std::string>{ "assets://Models/Hero/hero_Skin.material" });
+    CHECK(project.FileSystem.ReadTextFile("assets://Models/Hero/hero_skin.png") == png);
+    CHECK(project.Read("assets://Models/Hero/hero_Skin.material").baseColor == "Models/Hero/hero_skin.png");
+
+    // An image painted over since is kept.
+    project.Dir.WriteFile("Models/Hero/hero_skin.png", "mine");
+    CHECK(ImportModelMaterials("Models/Hero/hero.fbx", project.FileSystem).Written.empty());
+    CHECK(project.FileSystem.ReadTextFile("assets://Models/Hero/hero_skin.png") == "mine"s);
+}
+
+TEST_CASE("Model material import - an embedded image that cannot be written is logged and the rest goes on")
+{
+    const CarProject  project({ "Paint" });
+    const std::string folder = "Models/" + std::string(120, 'd') + "/";
+    FbxBuilder        builder;
+    const int64_t node = builder.AddMeshNode("Body", builder.AddMesh(FbxTest::Box(HM::Vector3(1.0f, 1.0f, 1.0f))));
+    builder.AddTexture(builder.AddMaterial("Skin", node), { "DiffuseColor" }, std::string(128, 'x') + ".png", "",
+                       "\x89PNG and the rest");
+    builder.AddTexture(builder.AddMaterial("Hair", node), { "DiffuseColor" }, "hair.png", "", "\x89PNG and the rest");
+    project.Dir.WriteFile(folder + "hero.fbx", builder.Build());
+
+    int       errors = 0;
+    const int sink   = EngineLogger::Logger::Instance().AddSink(
+        [&errors](EngineLogger::LogLevel, const std::string& line)
+        { errors += line.find("xxx.png cannot be written") != std::string::npos ? 1 : 0; });
+    const ModelMaterialImportResult result = ImportModelMaterials(folder + "hero.fbx", project.FileSystem);
+    EngineLogger::Logger::Instance().RemoveSink(sink);
+    CHECK(errors == 1);
+    REQUIRE(result.Written == std::vector<std::string>{ "assets://" + folder + "hero_Skin.material",
+                                                        "assets://" + folder + "hero_Hair.material" });
+    CHECK(project.Read(result.Written[0]).baseColor.empty());
+    CHECK(project.Read(result.Written[1]).baseColor == folder + "hero_hair.png");
 }
 
 TEST_CASE("Model material import - a file without readable materials says so")

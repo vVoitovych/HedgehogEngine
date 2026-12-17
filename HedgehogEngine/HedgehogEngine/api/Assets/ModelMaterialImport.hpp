@@ -36,7 +36,8 @@ namespace HedgehogEngine
     // while the model's materials and their order stay as they are. A file that exists already is left untouched, so a
     // material edited after its import keeps its edits; importing again writes nothing, and two models of one stem in
     // one folder share the files of equal names. A model that does not load gives its reason in Error; a file that
-    // cannot be written is logged and left out of Written.
+    // cannot be written is logged and left out of Written. Images embedded in the model (LoadEmbeddedImages) are
+    // written beside it first, under the same rule, so the materials name them; they are logged, not listed.
     [[nodiscard]] HEDGEHOG_ENGINE_API ModelMaterialImportResult ImportModelMaterials(const std::string& modelPath,
                                                                                      const FS::FileSystemManager& fileSystem);
 }
