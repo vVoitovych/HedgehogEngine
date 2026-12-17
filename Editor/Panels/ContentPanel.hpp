@@ -44,7 +44,7 @@ namespace Editor
     {
         std::optional<ContentOpenRequest> Open;
         bool                              CreateMaterial = false;
-        // A glTF whose materials its context menu's Import materials asked to import (a virtual path).
+        // A model whose materials its context menu's Import materials asked to import (a virtual path).
         std::optional<std::string>        ImportMaterials;
     };
 
@@ -55,7 +55,7 @@ namespace Editor
     // (ContentTypes.hpp) with its name and type below. Listings are cached and re-read at most once
     // a second, never every frame. Double-clicking a folder opens it; a file is handed back from
     // Draw() as a request. Each entry's context menu has Open, Show in Explorer and Copy path
-    // (virtual or physical), and a glTF's Import materials.
+    // (virtual or physical), and a model's Import materials.
     class ContentPanel
     {
     public:

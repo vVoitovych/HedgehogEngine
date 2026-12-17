@@ -142,7 +142,7 @@ namespace Editor
             Activate(path, type);
         if (ImGui::MenuItem("Show in Explorer", nullptr, false, physical.has_value()))
             (void)ShowInExplorer(*physical);
-        if (IsGltfPath(path) && ImGui::MenuItem("Import materials"))
+        if (HasImportableMaterials(path) && ImGui::MenuItem("Import materials"))
             m_ImportRequest = path;
         ImGui::Separator();
         if (ImGui::MenuItem("Copy path (virtual)"))

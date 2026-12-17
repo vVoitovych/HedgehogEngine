@@ -2,9 +2,11 @@
 
 #include "HedgehogEngine/api/Containers/MaterialData.hpp"
 
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
+#include <vector>
 
 // What the material inspector (MaterialFields) needs that is not drawing, so EditorTest covers it.
 namespace Editor
@@ -26,6 +28,10 @@ namespace Editor
     // which a material cannot name.
     [[nodiscard]] std::optional<std::string> ToMaterialTexturePath(const std::string& virtualPath);
 
-    // Whether path is a glTF model (.gltf or .glb, any case), whose materials can be imported.
-    [[nodiscard]] bool IsGltfPath(const std::string& path);
+    // Whether path is a model whose materials can be imported: a glTF or an FBX (.gltf, .glb or .fbx, any case).
+    [[nodiscard]] bool HasImportableMaterials(const std::string& path);
+
+    // Which of a model's imported materials (in its file's order) its mesh uses: the one at materialIndex
+    // (LoadedMesh::MaterialIndex), or the first when that names none. Null when there are none.
+    [[nodiscard]] const std::string* FindMeshMaterial(const std::vector<std::string>& materials, int32_t materialIndex);
 }

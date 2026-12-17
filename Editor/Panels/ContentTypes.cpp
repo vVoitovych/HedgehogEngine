@@ -25,6 +25,7 @@ namespace Editor
             ExtensionType{ ".obj",      ContentType::Mesh },
             ExtensionType{ ".gltf",     ContentType::Mesh },
             ExtensionType{ ".glb",      ContentType::Mesh },
+            ExtensionType{ ".fbx",      ContentType::Mesh },
             ExtensionType{ ".lua",      ContentType::Script },
             ExtensionType{ ".shader",   ContentType::Shader },
             ExtensionType{ ".vert",     ContentType::Shader },

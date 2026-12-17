@@ -4,6 +4,7 @@
 
 #include <set>
 #include <string>
+#include <vector>
 
 using HedgehogEngine::MaterialTextureSlot;
 
@@ -32,15 +33,26 @@ TEST_CASE("Material slots - every map slot once, in the inspector's order, with 
     CHECK(labels.size() == slots.size());
 }
 
-TEST_CASE("Material slots - texture paths as a material names them, and glTF files recognised")
+TEST_CASE("Material slots - texture paths as a material names them, and models with materials recognised")
 {
     CHECK(Editor::ToMaterialTexturePath("assets://Textures/a.png") == "Textures/a.png");
     CHECK(Editor::ToMaterialTexturePath("assets://Models\\Helmet\\albedo.jpg") == "Models/Helmet/albedo.jpg");
     CHECK_FALSE(Editor::ToMaterialTexturePath("engine://Content/Textures/Default/cells.png").has_value());
     CHECK_FALSE(Editor::ToMaterialTexturePath("Textures/a.png").has_value());
 
-    CHECK(Editor::IsGltfPath("assets://Models/Helmet/DamagedHelmet.gltf"));
-    CHECK(Editor::IsGltfPath("car.GLB"));
-    CHECK_FALSE(Editor::IsGltfPath("assets://Models/viking_room.obj"));
-    CHECK_FALSE(Editor::IsGltfPath("gltf"));
+    CHECK(Editor::HasImportableMaterials("assets://Models/Helmet/DamagedHelmet.gltf"));
+    CHECK(Editor::HasImportableMaterials("car.GLB"));
+    CHECK(Editor::HasImportableMaterials("car.Fbx"));
+    CHECK_FALSE(Editor::HasImportableMaterials("assets://Models/viking_room.obj"));
+    CHECK_FALSE(Editor::HasImportableMaterials("gltf"));
+}
+
+TEST_CASE("Material slots - a dropped model gets the material its mesh uses")
+{
+    const std::vector<std::string> materials = { "a", "b", "c" };
+    REQUIRE(Editor::FindMeshMaterial(materials, 1) != nullptr);
+    CHECK(*Editor::FindMeshMaterial(materials, 1) == "b");
+    CHECK(*Editor::FindMeshMaterial(materials, -1) == "a"); // a mesh that names none
+    CHECK(*Editor::FindMeshMaterial(materials, 3) == "a");
+    CHECK(Editor::FindMeshMaterial({}, 0) == nullptr);
 }

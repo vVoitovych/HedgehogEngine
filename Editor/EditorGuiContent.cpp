@@ -14,7 +14,7 @@
 #include "Tools/InputActionsWindow.hpp"
 #include "Tools/VertexDescriptionWindow.hpp"
 
-#include "HedgehogEngine/api/Assets/GltfMaterialImport.hpp"
+#include "HedgehogEngine/api/Assets/ModelMaterialImport.hpp"
 #include "HedgehogEngine/api/Containers/MaterialContainer.hpp"
 #include "HedgehogEngine/api/ECS/components/AnimatorComponent.hpp"
 #include "HedgehogEngine/api/ECS/components/AudioSourceComponent.hpp"
@@ -34,6 +34,7 @@
 #include "HedgehogRenderer/Renderer.hpp"
 #include "HedgehogScripting/api/ScriptSystem.hpp"
 
+#include "ContentLoader/api/MeshLoader.hpp"
 #include "ECS/api/ECS.hpp"
 #include "ECS/api/components/Hierarchy.hpp"
 #include "HedgehogAudio/api/AudioEngine.hpp"
@@ -333,15 +334,23 @@ namespace Editor
         ecs.GetComponent<ECS::HierarchyComponent>(entity).Name = std::filesystem::path(mesh.VirtualPath).stem().string();
         ecs.AddComponent(entity, HedgehogEngine::MeshComponent{ mesh.VirtualPath.substr(ASSETS_PREFIX.size()) });
         meshSystem->Update(ecs, entity, engineContext.GetFileSystem());
-        // A glTF brings its own materials: imported beside it (or found there), the first is the
-        // entity's. Otherwise, as the engine has no default material and an entity without one is
+        // A glTF or an FBX brings its own materials: imported beside it (or found there), the one its
+        // mesh uses is the entity's. Otherwise, as the engine has no default material and an entity without one is
         // never drawn (SceneExtractor skips it), the first material the scene already uses.
         HedgehogEngine::RenderComponent render;
-        const std::vector<std::string>  imported = IsGltfPath(mesh.VirtualPath)
+        const std::vector<std::string>  imported = HasImportableMaterials(mesh.VirtualPath)
                                                      ? ImportMaterials(engineContext, mesh.VirtualPath).Paths
                                                      : std::vector<std::string>{};
-        if (!imported.empty() && imported.front().starts_with(ASSETS_PREFIX))
-            render.Material = imported.front().substr(ASSETS_PREFIX.size());
+        // The engine's Mesh does not keep the index, so the file is read once more, where there is a choice.
+        int32_t materialIndex = 0;
+        if (imported.size() > 1)
+        {
+            const auto loaded = ContentLoader::LoadMesh(mesh.VirtualPath, engineContext.GetFileSystem());
+            materialIndex     = loaded ? loaded->MaterialIndex : 0;
+        }
+        const std::string* const own = FindMeshMaterial(imported, materialIndex);
+        if (own != nullptr && own->starts_with(ASSETS_PREFIX))
+            render.Material = own->substr(ASSETS_PREFIX.size());
         else if (!renderSystem->GetMaterials().empty())
             render.Material = renderSystem->GetMaterials().front();
         else
@@ -355,21 +364,21 @@ namespace Editor
         LOGINFO("Content: created '", ecs.GetComponent<ECS::HierarchyComponent>(entity).Name, "' from '", mesh.VirtualPath, "'.");
     }
 
-    HedgehogEngine::GltfMaterialImportResult EditorGui::ImportMaterials(HedgehogEngine::EngineContext& engineContext,
-                                                                       const std::string&             gltfPath)
+    HedgehogEngine::ModelMaterialImportResult EditorGui::ImportMaterials(HedgehogEngine::EngineContext& engineContext,
+                                                                        const std::string&             modelPath)
     {
-        HedgehogEngine::GltfMaterialImportResult result =
-            HedgehogEngine::ImportGltfMaterials(gltfPath, engineContext.GetFileSystem());
+        HedgehogEngine::ModelMaterialImportResult result =
+            HedgehogEngine::ImportModelMaterials(modelPath, engineContext.GetFileSystem());
         if (!result.Error.empty())
             LOGERROR("Content: ", result.Error);
         else if (result.Paths.empty())
-            LOGINFO("Content: '", gltfPath, "' has no materials to import.");
+            LOGINFO("Content: '", modelPath, "' has no materials to import.");
         else if (result.Written.empty())
-            LOGINFO("Content: the ", result.Paths.size(), " material(s) of '", gltfPath,
+            LOGINFO("Content: the ", result.Paths.size(), " material(s) of '", modelPath,
                     "' are imported already; nothing was written.");
         else
             LOGINFO("Content: imported ", result.Written.size(), " of the ", result.Paths.size(), " material(s) of '",
-                    gltfPath, "'.");
+                    modelPath, "'.");
         return result;
     }
 
