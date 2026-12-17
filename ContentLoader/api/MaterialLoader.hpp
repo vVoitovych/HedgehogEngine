@@ -39,8 +39,4 @@ namespace ContentLoader
     // logging, for an FBX that cannot be read.
     [[nodiscard]] CONTENT_LOADER_API std::optional<std::vector<LoadedEmbeddedImage>>
         LoadEmbeddedImages(const std::string& fileName, const FS::FileSystemManager& fileSystem);
-
-    // LoadMaterials for a .gltf or .glb file alone.
-    CONTENT_LOADER_API std::optional<std::vector<LoadedMaterial>> LoadGltfMaterials(const std::string& fileName,
-                                                                                   const FS::FileSystemManager& fileSystem);
 }

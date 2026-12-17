@@ -1,6 +1,5 @@
 #include "doctest/doctest/doctest.h"
 
-#include "HedgehogEngine/api/Assets/GltfMaterialImport.hpp"
 #include "HedgehogEngine/api/Assets/ModelMaterialImport.hpp"
 #include "HedgehogEngine/api/Containers/MaterialData.hpp"
 #include "HedgehogEngine/api/Containers/MaterialSerializer.hpp"
@@ -190,8 +189,4 @@ TEST_CASE("Model material import - a file without readable materials says so")
         CHECK(result.Paths.empty());
         CHECK(result.Error == "assets://" + std::string(path) + " cannot be read for its materials.");
     }
-    // The glTF call stays one for glTF.
-    CHECK(ImportGltfMaterials("Models/Car/car.fbx", project.FileSystem).Error ==
-          "assets://Models/Car/car.fbx cannot be read as a glTF file.");
-    CHECK_FALSE(std::filesystem::exists(project.Dir.Path() / "Models/Car/car_Paint.material"));
 }

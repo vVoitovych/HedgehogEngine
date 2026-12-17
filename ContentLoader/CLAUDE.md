@@ -34,10 +34,10 @@ in any case; never compare extensions by hand. Only `src/GltfModel` then tells `
   them.
 - `LoadMaterials`: factors, alpha mode, cutoff, double-sidedness and map paths, without decoding images.
   `LoadEmbeddedImages` gives an FBX's embedded ones and the paths to store them at, where `LoadMaterials` then finds
-  them; a glTF's are skipped with a warning. `LoadGltfMaterials` is the same for glTF alone. glTF names an image next
-  to the file whether it exists or not; FBX (`src/FbxMaterialLoader`) looks for it there and in `textures/` folders,
-  and never opens the absolute paths FBX files carry. An FBX texture replaces the value it is connected to, as in the
-  programs that write them. ufbx gives Phong no opacity, so it comes from the transparency colour and factor.
+  them; a glTF's are skipped with a warning. glTF names an image next to the file whether it exists or not; FBX
+  (`src/FbxMaterialLoader`) looks for it there and in `textures/` folders, and never opens the absolute paths FBX
+  files carry. An FBX texture replaces the value it is connected to, as in the programs that write them. ufbx gives
+  Phong no opacity, so it comes from the transparency colour and factor.
 
 ## Textures, fonts, environments
 

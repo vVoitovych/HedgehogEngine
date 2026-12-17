@@ -1,6 +1,6 @@
 #include "doctest/doctest/doctest.h"
 
-#include "HedgehogEngine/api/Assets/GltfMaterialImport.hpp"
+#include "HedgehogEngine/api/Assets/ModelMaterialImport.hpp"
 #include "HedgehogEngine/api/Containers/MaterialData.hpp"
 #include "HedgehogEngine/api/Containers/MaterialSerializer.hpp"
 
@@ -97,7 +97,7 @@ TEST_CASE("glTF material import - one .material per material beside the file, wi
 {
     CarProject project;
     LogCapture log;
-    const GltfMaterialImportResult result = ImportGltfMaterials("Models\\Car\\car.gltf", project.FileSystem);
+    const ModelMaterialImportResult result = ImportModelMaterials("Models\\Car\\car.gltf", project.FileSystem);
     CHECK(result.Error.empty());
     const std::vector<std::string> expected = { "assets://Models/Car/car_Paint.material",
                                                 "assets://Models/Car/car_Glass__tinted_clear.material",
@@ -165,15 +165,15 @@ TEST_CASE("glTF material import - each alpha mode maps onto a material type, the
 TEST_CASE("glTF material import - importing again writes nothing, and an edited material keeps its edits")
 {
     CarProject project;
-    REQUIRE(ImportGltfMaterials("Models/Car/car.gltf", project.FileSystem).Written.size() == 3);
+    REQUIRE(ImportModelMaterials("Models/Car/car.gltf", project.FileSystem).Written.size() == 3);
 
     const std::filesystem::path edited = project.Dir.Path() / "Models/Car/car_Paint.material";
     const std::string           mine   = "Type: 0\nRoughness: 0.1\n";
     project.Dir.WriteFile("Models/Car/car_Paint.material", mine);
     const auto writeTime = std::filesystem::last_write_time(edited);
 
-    LogCapture                     log;
-    const GltfMaterialImportResult again = ImportGltfMaterials("assets://Models/Car/car.gltf", project.FileSystem);
+    LogCapture                      log;
+    const ModelMaterialImportResult again = ImportModelMaterials("assets://Models/Car/car.gltf", project.FileSystem);
     CHECK(again.Error.empty());
     CHECK(again.Paths.size() == 3);
     CHECK(again.Written.empty());
@@ -183,7 +183,7 @@ TEST_CASE("glTF material import - importing again writes nothing, and an edited 
 
     // A material deleted since is imported again, alone.
     std::filesystem::remove(project.Dir.Path() / "Models/Car/car_Material_2.material");
-    const GltfMaterialImportResult third = ImportGltfMaterials("Models/Car/car.gltf", project.FileSystem);
+    const ModelMaterialImportResult third = ImportModelMaterials("Models/Car/car.gltf", project.FileSystem);
     CHECK(third.Written == std::vector<std::string>{ "assets://Models/Car/car_Material_2.material" });
 }
 
@@ -191,10 +191,10 @@ TEST_CASE("glTF material import - a glTF that does not load imports nothing and 
 {
     CarProject project;
     LogCapture log;
-    const GltfMaterialImportResult missing = ImportGltfMaterials("Models/Car/missing.gltf", project.FileSystem);
+    const ModelMaterialImportResult missing = ImportModelMaterials("Models/Car/missing.gltf", project.FileSystem);
     CHECK(missing.Paths.empty());
     CHECK(missing.Written.empty());
-    CHECK(missing.Error == "assets://Models/Car/missing.gltf cannot be read as a glTF file.");
+    CHECK(missing.Error == "assets://Models/Car/missing.gltf cannot be read for its materials.");
 }
 
 TEST_CASE("glTF material import - paths are the glTF's folder, stem and the material's name made safe")
@@ -218,7 +218,7 @@ TEST_CASE("glTF material import - the shipped helmet material is exactly what im
     fs->RegisterPath("assets://", dir.Path());
     REQUIRE(fileSystem.Register(std::move(fs)));
 
-    const GltfMaterialImportResult result = ImportGltfMaterials("Models/DamagedHelmet/DamagedHelmet.gltf", fileSystem);
+    const ModelMaterialImportResult result = ImportModelMaterials("Models/DamagedHelmet/DamagedHelmet.gltf", fileSystem);
     REQUIRE(result.Written
             == std::vector<std::string>{ "assets://Models/DamagedHelmet/DamagedHelmet_Material_MR.material" });
     const std::string imported = ReadFile(dir.Path() / "Models/DamagedHelmet/DamagedHelmet_Material_MR.material");
