@@ -96,6 +96,7 @@ void VulkanCommandList::BeginRendering(const RenderingInfo& renderingInfo)
     for (const auto& attachment : renderingInfo.ColorAttachments)
     {
         assert(attachment.Texture && "RenderingAttachment::Texture must not be null.");
+        assert(!attachment.ReadOnly && "Only a depth attachment can be read-only.");
         colorAttachments.push_back(
             ToVkRenderingAttachmentInfo(attachment, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL));
     }
@@ -104,8 +105,17 @@ void VulkanCommandList::BeginRendering(const RenderingInfo& renderingInfo)
     if (renderingInfo.DepthAttachment)
     {
         assert(renderingInfo.DepthAttachment->Texture && "RenderingAttachment::Texture must not be null.");
+        const bool readOnly = renderingInfo.DepthAttachment->ReadOnly;
+        assert((!readOnly || renderingInfo.DepthAttachment->LoadOp == LoadOp::Load) &&
+               "A read-only depth attachment must be loaded.");
         depthAttachment = ToVkRenderingAttachmentInfo(
-            *renderingInfo.DepthAttachment, VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+            *renderingInfo.DepthAttachment, readOnly ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL
+                                                     : VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL);
+        // Storing counts as a write, even of what was loaded.
+        if (readOnly)
+        {
+            depthAttachment.storeOp = VK_ATTACHMENT_STORE_OP_NONE;
+        }
     }
 
     VkRenderingInfo vkInfo{ VK_STRUCTURE_TYPE_RENDERING_INFO };

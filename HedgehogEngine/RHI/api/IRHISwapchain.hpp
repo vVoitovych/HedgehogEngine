@@ -34,7 +34,8 @@ public:
     // Returns the image index to use for rendering and presentation.
     virtual uint32_t AcquireNextImage(IRHISemaphore& signalSemaphore) = 0;
 
-    // Present image[imageIndex] after waitSemaphore is signaled.
+    // Present image[imageIndex] after waitSemaphore is signaled. The semaphore may be signaled again only
+    // once that image has been acquired again, so keep one per image rather than one per frame in flight.
     virtual void Present(uint32_t imageIndex, IRHISemaphore& waitSemaphore) = 0;
 
     // Recreate internal swapchain resources after a window resize.

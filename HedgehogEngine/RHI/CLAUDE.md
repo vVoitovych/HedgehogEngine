@@ -7,7 +7,10 @@ are in `api/Vulkan/VulkanNative.hpp`. No ImGui, ever.
 
 Shape and rules:
 - **Dynamic rendering and `Barrier()` only**: no render-pass or framebuffer objects. Barriers are explicit
-  before/after `ResourceState`s; the render graph derives them.
+  before/after `ResourceState`s; the render graph derives them. A pass that declares `DepthReadOnly` sets
+  `RenderingAttachment::ReadOnly`, so the attachment's layout matches the state the graph put it in.
+- The semaphore `Present` waits on belongs to the swapchain **image**, not the frame slot: presentation lets go of it
+  only when that image is acquired again.
 - Textures: `CopyBufferToTexture(src, dst, TextureRegion)` writes one mip of one layer (a cube face);
   `GenerateMipmaps` blits linearly through every layer (needs `TransferSrc|TransferDst` and a linear-blit format;
   asserts an uncompressed format). `GetMipLevelCount` is constexpr.

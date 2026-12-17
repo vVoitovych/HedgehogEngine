@@ -116,7 +116,7 @@ namespace Renderer
 
         // The swapchain was recreated; "main" and swapchain-relative targets follow at this
         // frame's end.
-        void NotifySwapchainResized() { m_Targets.NotifySwapchainResized(); }
+        void NotifySwapchainResized();
 
         // Blocks until the GPU has finished the frame that last used this frame slot, so its command
         // list, semaphores, runtime and uniforms can be reused.
@@ -204,10 +204,11 @@ namespace Renderer
             std::unique_ptr<RHI::IRHICommandList> Cmd;
             std::unique_ptr<RHI::IRHIFence>       Fence; // created signaled: the first wait returns
             std::unique_ptr<RHI::IRHISemaphore>   ImageAvailable;
-            std::unique_ptr<RHI::IRHISemaphore>   RenderFinished;
         };
 
         void Present(FrameSlot& slot, uint32_t imageIndex, PresentSource source);
+        // One per swapchain image; a swapchain may be recreated with more of them.
+        void CreateRenderFinishedSemaphores();
         static bool    Presents(const View& view);
         void           ReportOnce(const std::string& message);
 
@@ -236,6 +237,9 @@ namespace Renderer
         std::array<std::unique_ptr<RenderGraphRuntime>, HedgehogEngine::MAX_FRAMES_IN_FLIGHT> m_Runtimes;
         std::array<FrameSlot, HedgehogEngine::MAX_FRAMES_IN_FLIGHT>                          m_Slots;
         uint32_t                                                                             m_SlotIndex = 0;
+        // Signaled by the frame that draws a swapchain image and waited on by its presentation, so it
+        // is free again only when that image is next acquired, not when the frame slot's fence signals.
+        std::vector<std::unique_ptr<RHI::IRHISemaphore>> m_RenderFinished;
 
         // Rebuilt every frame, reused so steady-state frames allocate little.
         GraphFrameData                           m_SceneFrame; // what every view shares
