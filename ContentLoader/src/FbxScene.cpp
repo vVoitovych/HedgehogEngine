@@ -15,7 +15,7 @@ namespace ContentLoader
         constexpr size_t MEMORY_ALLOWANCE_PER_BYTE = 100;
     }
 
-    FbxScene LoadFbxScene(const std::string& path)
+    FbxScene LoadFbxScene(const std::string& path, FbxImages images)
     {
         std::ifstream        file(path, std::ios::binary | std::ios::ate);
         const std::streamoff size = file ? static_cast<std::streamoff>(file.tellg()) : -1;
@@ -31,7 +31,7 @@ namespace ContentLoader
         // ufbx reads OBJ too, and by default goes by the content, whatever the file is called.
         options.file_format            = UFBX_FILE_FORMAT_FBX;
         options.no_format_from_content = true;
-        options.ignore_embedded        = true;
+        options.ignore_embedded        = images == FbxImages::Skip;
         // Animation is read even for a mesh: whether a bone's scale moves decides if ufbx splits it in two (see
         // FbxSkin), and the mesh and its clips must have the same joints.
 

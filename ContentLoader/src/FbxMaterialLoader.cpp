@@ -1,5 +1,6 @@
 #include "FbxMaterialLoader.hpp"
 
+#include "FbxEmbeddedImages.hpp"
 #include "FbxScene.hpp"
 #include "MaterialPath.hpp"
 
@@ -80,9 +81,10 @@ namespace ContentLoader
         {
         public:
             MapReader(const std::string& virtualPath, const std::string& material,
-                      const FS::FileSystemManager& fileSystem)
+                      const std::vector<std::string>& embeddedStems, const FS::FileSystemManager& fileSystem)
                 : m_VirtualPath(virtualPath),
                   m_Material(material),
+                  m_EmbeddedStems(embeddedStems),
                   m_FileSystem(fileSystem)
             {
             }
@@ -109,11 +111,23 @@ namespace ContentLoader
                         return path;
                     }
                 }
+                // One embedded in the file is where LoadEmbeddedImages' caller stored it, in whichever format it has.
+                if (image->has_file && image->file_index < m_EmbeddedStems.size())
+                {
+                    for (const std::string_view extension : EMBEDDED_IMAGE_EXTENSIONS)
+                    {
+                        std::string path = m_EmbeddedStems[image->file_index] + std::string(extension);
+                        if (IsFile(path))
+                        {
+                            return path;
+                        }
+                    }
+                }
                 Warn(slot, "image '" +
                                ToString(image->relative_filename.length > 0 ? image->relative_filename
                                                                             : image->absolute_filename) +
-                               "' is not next to the file nor in a textures folder (one embedded in the file is not "
-                               "read); it is skipped.");
+                               "' is not next to the file nor in a textures folder (one embedded in the file "
+                               "has to be stored first); it is skipped.");
                 return {};
             }
 
@@ -161,9 +175,10 @@ namespace ContentLoader
                 return candidates;
             }
 
-            const std::string&           m_VirtualPath;
-            const std::string&           m_Material;
-            const FS::FileSystemManager& m_FileSystem;
+            const std::string&              m_VirtualPath;
+            const std::string&              m_Material;
+            const std::vector<std::string>& m_EmbeddedStems;
+            const FS::FileSystemManager&    m_FileSystem;
         };
 
         // A connected texture stands in for the colour, as in the programs that write FBX: what they leave in the
@@ -282,10 +297,11 @@ namespace ContentLoader
         }
 
         LoadedMaterial ReadMaterial(const ufbx_material& source, const std::string& name,
-                                    const std::string& virtualPath, const FS::FileSystemManager& fileSystem)
+                                    const std::string& virtualPath, const std::vector<std::string>& embeddedStems,
+                                    const FS::FileSystemManager& fileSystem)
         {
             const ufbx_material_pbr_maps& pbr = source.pbr;
-            const MapReader               maps(virtualPath, name, fileSystem);
+            const MapReader               maps(virtualPath, name, embeddedStems, fileSystem);
 
             LoadedMaterial material;
             material.Name            = name;
@@ -316,13 +332,14 @@ namespace ContentLoader
         {
             return std::nullopt;
         }
-        std::vector<LoadedMaterial> materials;
+        const std::vector<std::string> embeddedStems = MakeEmbeddedImageStems(virtualPath, *scene);
+        std::vector<LoadedMaterial>    materials;
         materials.reserve(scene->materials.count);
         for (size_t i = 0; i < scene->materials.count; ++i)
         {
             const ufbx_material& source = *scene->materials.data[i];
             const std::string name = source.name.length > 0 ? ToString(source.name) : "Material " + std::to_string(i);
-            materials.push_back(ReadMaterial(source, name, virtualPath, fileSystem));
+            materials.push_back(ReadMaterial(source, name, virtualPath, embeddedStems, fileSystem));
         }
         return materials;
     }

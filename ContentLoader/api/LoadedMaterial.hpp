@@ -2,7 +2,9 @@
 
 #include "HedgehogMath/api/Vector.hpp"
 
+#include <cstddef>
 #include <string>
+#include <vector>
 
 namespace ContentLoader
 {
@@ -36,5 +38,13 @@ namespace ContentLoader
         std::string NormalMap;
         std::string OcclusionMap;         // R
         std::string EmissiveMap;
+    };
+
+    // An image held inside a model file (LoadEmbeddedImages): the virtual path to store it at, and its encoded bytes
+    // (a PNG, JPEG, TGA or BMP file's).
+    struct LoadedEmbeddedImage
+    {
+        std::string            Path;
+        std::vector<std::byte> Bytes;
     };
 }
