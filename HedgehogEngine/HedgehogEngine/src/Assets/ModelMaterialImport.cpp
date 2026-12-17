@@ -43,6 +43,7 @@ namespace HedgehogEngine
             std::vector<std::string>        paths;
             std::unordered_set<std::string> taken;
             std::vector<size_t>             repeated;
+            paths.reserve(materials.size());
             for (const ContentLoader::LoadedMaterial& material : materials)
             {
                 paths.push_back(MakeImportedMaterialPath(modelPath, material.Name));

@@ -2,6 +2,7 @@
 
 #include "ContentLoader/api/ModelFormat.hpp"
 #include "FileSystem/api/PathUtils.hpp"
+#include "Logger/api/Logger.hpp"
 
 namespace HedgehogEngine
 {
@@ -12,6 +13,10 @@ namespace HedgehogEngine
         if (isGltf)
         {
             result = ImportModelMaterials(gltfPath, fileSystem);
+        }
+        else
+        {
+            LOGERROR("[Material] " + FS::ToAssetVirtualPath(gltfPath) + " is not a glTF file.");
         }
         if (!isGltf || !result.Error.empty())
         {

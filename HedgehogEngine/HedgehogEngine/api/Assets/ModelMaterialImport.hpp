@@ -32,10 +32,11 @@ namespace HedgehogEngine
 
     // Writes one .material per material of a model file (under assets:// unless it names a mount; the formats
     // ContentLoader's LoadMaterials reads) beside it, at MakeImportedMaterialPath. Materials whose paths are equal but
-    // for case get a file each: the first keeps the path, the others add _2, _3 and so on, the same on every import. A
-    // file that exists already is left untouched, so a material edited after its import keeps its edits; importing
-    // again writes nothing. A model that does not load gives its reason in Error; a file that cannot be written is
-    // logged and left out of Written.
-    HEDGEHOG_ENGINE_API ModelMaterialImportResult ImportModelMaterials(const std::string&           modelPath,
-                                                                      const FS::FileSystemManager& fileSystem);
+    // for case get a file each: the first keeps the path, the others add _2, _3 and so on, the same on every import
+    // while the model's materials and their order stay as they are. A file that exists already is left untouched, so a
+    // material edited after its import keeps its edits; importing again writes nothing, and two models of one stem in
+    // one folder share the files of equal names. A model that does not load gives its reason in Error; a file that
+    // cannot be written is logged and left out of Written.
+    [[nodiscard]] HEDGEHOG_ENGINE_API ModelMaterialImportResult ImportModelMaterials(const std::string& modelPath,
+                                                                                     const FS::FileSystemManager& fileSystem);
 }
