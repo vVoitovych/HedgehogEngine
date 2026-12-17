@@ -7,6 +7,7 @@
 #include "HedgehogEngine/api/Scene/SceneManager.hpp"
 
 #include "ContentLoader/api/AssetPrefetch.hpp"
+#include "ContentLoader/api/ModelFormat.hpp"
 #include "EcsSerialization/api/Assets/AssetDependencyCollector.hpp"
 
 #include "ECS/api/FrameContext.hpp"
@@ -35,11 +36,13 @@ namespace HedgehogEngine
         // The assets a scene's loads read through ContentLoader, by extension.
         PrefetchKind KindOf(const std::string& path)
         {
+            if (ContentLoader::GetModelFormat(path) != ContentLoader::ModelFormat::None)
+            {
+                return PrefetchKind::Mesh;
+            }
             std::string extension = std::filesystem::path(path).extension().string();
             std::transform(extension.begin(), extension.end(), extension.begin(),
                            [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-            if (extension == ".obj" || extension == ".gltf" || extension == ".glb")
-                return PrefetchKind::Mesh;
             if (extension == ".png" || extension == ".jpg" || extension == ".jpeg" || extension == ".tga" ||
                 extension == ".bmp")
                 return PrefetchKind::Texture;
