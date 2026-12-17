@@ -63,6 +63,33 @@ namespace HedgehogEngine
             }
             return paths;
         }
+
+        // Puts the images inside the model where its materials look for them; one already there is kept. False, after
+        // logging, when the model cannot be read.
+        bool StoreEmbeddedImages(const std::string& modelPath, const FS::FileSystemManager& fileSystem)
+        {
+            const auto images = ContentLoader::LoadEmbeddedImages(modelPath, fileSystem);
+            if (!images)
+            {
+                return false;
+            }
+            for (const ContentLoader::LoadedEmbeddedImage& image : *images)
+            {
+                if (fileSystem.Exists(image.Path))
+                {
+                    continue;
+                }
+                if (fileSystem.WriteFile(image.Path, image.Bytes))
+                {
+                    LOGINFO("[Material] Stored " + image.Path + " from " + modelPath + ".");
+                }
+                else
+                {
+                    LOGERROR("[Material] " + image.Path + " cannot be written.");
+                }
+            }
+            return true;
+        }
     }
 
     std::string MakeImportedMaterialPath(const std::string& modelPath, const std::string& materialName)
@@ -118,7 +145,10 @@ namespace HedgehogEngine
     {
         ModelMaterialImportResult result;
         const std::string         virtualPath = FS::ToAssetVirtualPath(modelPath);
-        const auto                materials   = ContentLoader::LoadMaterials(virtualPath, fileSystem);
+        // The images first, so that the materials find them.
+        const auto materials = StoreEmbeddedImages(virtualPath, fileSystem)
+                                   ? ContentLoader::LoadMaterials(virtualPath, fileSystem)
+                                   : std::nullopt;
         if (!materials)
         {
             result.Error = virtualPath + " cannot be read for its materials.";
