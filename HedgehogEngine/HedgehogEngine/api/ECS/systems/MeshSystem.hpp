@@ -16,7 +16,8 @@ namespace HedgehogEngine
 {
     class ResourceCatalog;
 
-    // Lists the mesh files MeshComponents name. In the Sync phase it has the ResourceCatalog
+    // Lists the mesh files MeshComponents name, each once by FS::MakeAssetKey however its path is
+    // spelt; the components keep their own text. In the Sync phase it has the ResourceCatalog
     // service (found in OnRegister; nothing without one) load the ones listed since the last frame.
     class MeshSystem : public ECS::System
     {
@@ -40,7 +41,7 @@ namespace HedgehogEngine
         HEDGEHOG_ENGINE_API std::vector<ECS::Entity>        GetEntities() const;
 
         HEDGEHOG_ENGINE_API void AddMeshPath(const std::string& meshPath);
-        // Takes the relative mesh path (without "assets://" prefix).
+        // Takes a mesh path in any spelling FS::MakeAssetKey takes, usually relative to assets://.
         // The caller is responsible for opening any file dialog and resolving the path.
         HEDGEHOG_ENGINE_API void LoadMesh(ECS::ECS& ecs, ECS::Entity entity,
                                           const std::string& relativePath);
