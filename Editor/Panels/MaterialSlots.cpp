@@ -1,8 +1,9 @@
 #include "MaterialSlots.hpp"
 
+#include "ContentLoader/api/ModelFormat.hpp"
+
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <string_view>
 
 namespace Editor
@@ -36,11 +37,19 @@ namespace Editor
         return path;
     }
 
-    bool IsGltfPath(const std::string& path)
+    bool HasImportableMaterials(const std::string& path)
     {
-        std::string lower = path;
-        std::transform(lower.begin(), lower.end(), lower.begin(),
-                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-        return lower.ends_with(".gltf") || lower.ends_with(".glb");
+        const ContentLoader::ModelFormat format = ContentLoader::GetModelFormat(path);
+        return format == ContentLoader::ModelFormat::Gltf || format == ContentLoader::ModelFormat::Fbx;
+    }
+
+    const std::string* FindMeshMaterial(const std::vector<std::string>& materials, int32_t materialIndex)
+    {
+        if (materials.empty())
+        {
+            return nullptr;
+        }
+        const bool isNamed = materialIndex >= 0 && static_cast<size_t>(materialIndex) < materials.size();
+        return &materials[isNamed ? static_cast<size_t>(materialIndex) : 0];
     }
 }

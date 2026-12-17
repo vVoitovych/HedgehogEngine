@@ -359,8 +359,8 @@ Added after the cutover, on the same graph, as plain passes and descriptor sets.
   normal map with its scale, an occlusion map with its strength and an emissive map and colour.
   A material's set (set 1) is a 64-byte uniform and five combined image samplers; a slot without
   a map binds a neutral 1x1 texture, so the factors pass through unchanged. Colour maps are sRGB,
-  data maps linear. A glTF's materials are imported as `.material` files beside it, never
-  overwritten.
+  data maps linear. A glTF's or an FBX's materials are imported as `.material` files
+  beside it, never overwritten.
 - **HDR:** each view graph renders lit radiance into a transient `hdr` (`R16G16B16A16Float`).
   `ToneMap` maps it onto the view's `color` output (exposure 2^EV, then Narkowicz's ACES fit), and
   the overlays (Gizmo, GameUi) draw after it, never tone mapped. The editor and game panels read
@@ -384,7 +384,7 @@ Added after the cutover, on the same graph, as plain passes and descriptor sets.
 
 A material's `Type` is glTF's alpha mode, applied to its alpha (the base colour map's alpha times
 the base colour factor's times `Transparency`); glTF import maps `alphaMode`, `alphaCutoff` and
-`doubleSided` onto it.
+`doubleSided` onto it, FBX import its opacity or transparency.
 
 - **Opaque** ignores alpha, as before.
 - **Cutoff** (MASK) discards fragments below the material's `AlphaCutoff` in the depth prepass (its

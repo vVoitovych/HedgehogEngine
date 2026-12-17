@@ -15,6 +15,8 @@ project "EditorTest"
         "../Docking/WindowPlacement.cpp",
         "../EditorSettings.hpp",
         "../EditorSettings.cpp", -- the saved floating places, read and written
+        "../Panels/ContentTypes.hpp",
+        "../Panels/ContentTypes.cpp",
         "../Panels/EditorIcons.hpp",
         "../Panels/EditorIconNames.cpp",
         "../Panels/EntityIcon.hpp",

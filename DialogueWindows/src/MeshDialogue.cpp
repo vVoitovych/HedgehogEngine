@@ -4,8 +4,8 @@
 
 namespace DialogueWindows
 {
-    constexpr int meshFilterNum = 2;
-    char const* meshFilterPatterns[meshFilterNum] = { "*.obj", "*.gltf" };
+    constexpr int meshFilterNum = 4;
+    char const* meshFilterPatterns[meshFilterNum] = { "*.obj", "*.gltf", "*.glb", "*.fbx" };
 
     char* MeshOpenDialogue()
     {
@@ -14,7 +14,7 @@ namespace DialogueWindows
             "../",
             meshFilterNum,
             meshFilterPatterns,
-            "mesh files (*.obj, *.gltf)",
+            "mesh files (*.obj, *.gltf, *.glb, *.fbx)",
             1);
     }
 }
