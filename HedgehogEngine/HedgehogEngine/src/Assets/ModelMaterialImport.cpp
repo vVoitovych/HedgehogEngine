@@ -10,7 +10,10 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <filesystem>
+#include <optional>
 #include <string_view>
+#include <system_error>
 #include <unordered_set>
 
 namespace HedgehogEngine
@@ -86,6 +89,12 @@ namespace HedgehogEngine
                 else
                 {
                     LOGERROR("[Material] " + image.Path + " cannot be written.");
+                    // What was written of it would pass for the image now and on every later import.
+                    if (const auto path = fileSystem.ResolvePhysical(image.Path))
+                    {
+                        std::error_code error;
+                        std::filesystem::remove(*path, error);
+                    }
                 }
             }
             return true;
@@ -144,7 +153,8 @@ namespace HedgehogEngine
     ModelMaterialImportResult ImportModelMaterials(const std::string& modelPath, const FS::FileSystemManager& fileSystem)
     {
         ModelMaterialImportResult result;
-        const std::string         virtualPath = FS::ToAssetVirtualPath(modelPath);
+        std::string               virtualPath = FS::ToAssetVirtualPath(modelPath);
+        std::replace(virtualPath.begin(), virtualPath.end(), '\\', '/');
         // The images first, so that the materials find them.
         const auto materials = StoreEmbeddedImages(virtualPath, fileSystem)
                                    ? ContentLoader::LoadMaterials(virtualPath, fileSystem)

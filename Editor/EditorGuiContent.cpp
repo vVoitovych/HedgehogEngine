@@ -375,7 +375,7 @@ namespace Editor
             LOGINFO("Content: '", modelPath, "' has no materials to import.");
         else if (result.Written.empty())
             LOGINFO("Content: the ", result.Paths.size(), " material(s) of '", modelPath,
-                    "' are imported already; nothing was written.");
+                    "' are imported already; none was written.");
         else
             LOGINFO("Content: imported ", result.Written.size(), " of the ", result.Paths.size(), " material(s) of '",
                     modelPath, "'.");
