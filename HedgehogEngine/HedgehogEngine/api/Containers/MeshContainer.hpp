@@ -36,7 +36,7 @@ namespace HedgehogEngine
 
         HEDGEHOG_ENGINE_API size_t      GetMeshCount() const;
         HEDGEHOG_ENGINE_API const Mesh& GetMesh(size_t index) const;
-        // The index of the mesh listed under path, or std::nullopt.
+        // The index of the mesh listed under path, however it is spelt, or std::nullopt.
         HEDGEHOG_ENGINE_API std::optional<size_t> FindMesh(const std::string& path) const;
 
         // Replaces a mesh's geometry in place and bumps its version; false, changing nothing, when

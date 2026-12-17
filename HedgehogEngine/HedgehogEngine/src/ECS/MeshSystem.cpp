@@ -4,6 +4,7 @@
 #include "Logger/api/Logger.hpp"
 
 #include <algorithm>
+#include <utility>
 
 namespace HedgehogEngine
 {
@@ -44,7 +45,7 @@ namespace HedgehogEngine
         if (meshComponent.MeshIndex.has_value())
         {
             size_t index = meshComponent.MeshIndex.value();
-            if (m_MeshPaths[index] != meshComponent.MeshPath)
+            if (m_MeshPaths[index] != FS::MakeAssetKey(meshComponent.MeshPath))
                 CheckMeshPath(meshComponent, meshComponent.CachedMeshPath, fileSystem);
         }
         else
@@ -61,7 +62,7 @@ namespace HedgehogEngine
             if (meshComponent.MeshIndex.has_value())
             {
                 size_t index = meshComponent.MeshIndex.value();
-                if (m_MeshPaths[index] != meshComponent.MeshPath)
+                if (m_MeshPaths[index] != FS::MakeAssetKey(meshComponent.MeshPath))
                     CheckMeshPath(meshComponent, meshComponent.CachedMeshPath, fileSystem);
             }
             else
@@ -93,7 +94,7 @@ namespace HedgehogEngine
 
     void MeshSystem::AddMeshPath(const std::string& meshPath)
     {
-        m_MeshPaths.push_back(meshPath);
+        m_MeshPaths.push_back(FS::MakeAssetKey(meshPath));
     }
 
     void MeshSystem::LoadMesh(ECS::ECS& ecs, ECS::Entity entity, const std::string& relativePath)
@@ -101,11 +102,12 @@ namespace HedgehogEngine
         auto& meshComponent      = ecs.GetComponent<MeshComponent>(entity);
         meshComponent.MeshPath = relativePath;
 
-        auto it = std::find(m_MeshPaths.begin(), m_MeshPaths.end(), relativePath);
+        std::string key = FS::MakeAssetKey(relativePath);
+        auto        it  = std::find(m_MeshPaths.begin(), m_MeshPaths.end(), key);
         if (it == m_MeshPaths.end())
         {
             meshComponent.MeshIndex = static_cast<uint64_t>(m_MeshPaths.size());
-            m_MeshPaths.push_back(relativePath);
+            m_MeshPaths.push_back(std::move(key));
             m_UpdateMeshContainer = true;
         }
         else
@@ -118,7 +120,8 @@ namespace HedgehogEngine
     void MeshSystem::CheckMeshPath(MeshComponent& meshComponent, const std::string& fallbackPath,
                                     const FS::FileSystemManager& fileSystem)
     {
-        auto it = std::find(m_MeshPaths.begin(), m_MeshPaths.end(), meshComponent.MeshPath);
+        std::string key = FS::MakeAssetKey(meshComponent.MeshPath);
+        auto        it  = std::find(m_MeshPaths.begin(), m_MeshPaths.end(), key);
         if (it != m_MeshPaths.end())
         {
             uint64_t newIndex              = static_cast<uint64_t>(it - m_MeshPaths.begin());
@@ -127,11 +130,11 @@ namespace HedgehogEngine
         }
         else
         {
-            if (fileSystem.Exists(FS::ToAssetVirtualPath(meshComponent.MeshPath)))
+            if (fileSystem.Exists(FS::ToAssetVirtualPath(key)))
             {
                 meshComponent.CachedMeshPath = meshComponent.MeshPath;
                 meshComponent.MeshIndex      = m_MeshPaths.size();
-                m_MeshPaths.push_back(meshComponent.MeshPath);
+                m_MeshPaths.push_back(std::move(key));
                 m_UpdateMeshContainer = true;
             }
             else

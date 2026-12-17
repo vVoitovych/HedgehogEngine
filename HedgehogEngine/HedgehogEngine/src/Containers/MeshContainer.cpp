@@ -5,6 +5,7 @@
 #include "HedgehogEngine/api/ECS/systems/MeshSystem.hpp"
 #include "HedgehogEngine/api/Terrain/TerrainGeometry.hpp"
 
+#include "FileSystem/api/PathUtils.hpp"
 #include "Logger/api/Logger.hpp"
 
 #include <algorithm>
@@ -68,7 +69,7 @@ namespace HedgehogEngine
 
     std::optional<size_t> MeshContainer::FindMesh(const std::string& path) const
     {
-        const auto found = std::find(m_FilePaths.begin(), m_FilePaths.end(), path);
+        const auto found = std::find(m_FilePaths.begin(), m_FilePaths.end(), FS::MakeAssetKey(path));
         if (found == m_FilePaths.end())
             return std::nullopt;
         return static_cast<size_t>(found - m_FilePaths.begin());
