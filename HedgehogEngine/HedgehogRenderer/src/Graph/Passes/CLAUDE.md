@@ -24,7 +24,8 @@ Each pass type is one `.hpp`/`.cpp` pair exposing `Get<Name>PassType()`: its slo
   so every set is rebound after switching.
 - Mesh draws go through `PassCommon::DrawMeshLod(cmd, mesh, instance.Lod)`; the selection mask draws LOD 0.
 - Forward tests `less_or_equal` against the prepass depth, so every `DepthPrepass` and `GraphForward` vertex shader
-  computes the position with the same expressions (world first, then `viewProj`) and declares `invariant gl_Position`.
+  computes the position with the same expressions (world first, skinned `(model * SkinMatrix) * position`, then
+  `viewProj`) and declares `invariant gl_Position`.
   A different order rounds differently and leaves holes in the surface.
 - Name steps with `GpuScope` (literal names) so the Profiler and RenderDoc show them.
 - Sampled transients come from `IGraphPassServices::AllocateSampledTexture` (a per-frame ring, written at hand-out).
