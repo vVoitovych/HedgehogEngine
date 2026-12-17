@@ -14,9 +14,8 @@ namespace ContentLoader
         Blend   // BLEND: blended over what is behind
     };
 
-    // One glTF material in the metallic-roughness model, as plain data (LoadGltfMaterials). Values a
-    // file leaves out have glTF's defaults; a map is the virtual path of its image, resolved next to
-    // the glTF file, or empty for none.
+    // One material of a model file in the metallic-roughness model, as plain data (LoadMaterials). Values a glTF
+    // file leaves out have glTF's defaults; a map is the virtual path of its image, or empty for none.
     struct LoadedMaterial
     {
         std::string Name;

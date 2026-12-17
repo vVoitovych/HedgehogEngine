@@ -50,6 +50,8 @@ namespace ContentLoader
         options.geometry_transform_handling = UFBX_GEOMETRY_TRANSFORM_HANDLING_PRESERVE;
         options.inherit_mode_handling       = UFBX_INHERIT_MODE_HANDLING_HELPER_NODES;
         options.generate_missing_normals    = true;
+        // Blender writes its roughness, metallic and alpha into a Phong material, and ufbx by default reads them as such.
+        options.use_blender_pbr_material = true;
 
         ufbx_error error{};
         FbxScene   scene(ufbx_load_memory(bytes.data(), bytes.size(), &options, &error));

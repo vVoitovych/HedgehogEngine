@@ -1,7 +1,7 @@
 # ContentLoader (DLL, namespace `ContentLoader`)
 
 Turns files into plain data: meshes (OBJ, glTF, GLB, FBX), textures (stb_image), fonts (stb_truetype), animations
-(glTF, FBX), materials (glTF), HDR environments and their bake, DDS compressed textures, mesh LODs. Results are plain
+(glTF, FBX), materials (glTF, FBX), HDR environments and their bake, DDS compressed textures, mesh LODs. Results are plain
 structs (`api/Loaded*.hpp`) so header-only users (HedgehogUI, HedgehogAnimation) need no link. Every loader takes an
 `FS::FileSystemManager` and a path under `assets://` unless it names a mount, and logs once and returns nullopt on
 failure.
@@ -32,8 +32,11 @@ in any case; never compare extensions by hand. Only `src/GltfModel` then tells `
   FBX stack is baked by ufbx at 30 Hz with keys reduced, then cut to the stack's range and moved to start at 0 here
   (not with ufbx's `trim_start_time`, which misplaces children of split bones). What moves above the topmost joints moves
   them.
-- `LoadGltfMaterials`: factors, alpha mode, cutoff, double-sidedness and map paths resolved next to the file, without
-  decoding images. Embedded images are skipped with a warning.
+- `LoadMaterials`: factors, alpha mode, cutoff, double-sidedness and map paths, without decoding images; embedded ones are
+  skipped with a warning. `LoadGltfMaterials` is the same for glTF alone. glTF names an image next to the file whether it
+  exists or not; FBX (`src/FbxMaterialLoader`) looks for it there and in `textures/` folders, and never opens the absolute
+  paths FBX files carry. An FBX texture replaces the value it is connected to, as in the programs that write them. ufbx
+  gives Phong no opacity, so it comes from the transparency colour and factor.
 
 ## Textures, fonts, environments
 

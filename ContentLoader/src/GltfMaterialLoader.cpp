@@ -1,12 +1,10 @@
-#include "api/MaterialLoader.hpp"
+#include "GltfMaterialLoader.hpp"
 
 #include "GltfModel.hpp"
-#include "api/ModelFormat.hpp"
+#include "MaterialPath.hpp"
 
-#include "FileSystem/api/PathUtils.hpp"
 #include "Logger/api/Logger.hpp"
 
-#include <algorithm>
 #include <cctype>
 #include <vector>
 
@@ -32,41 +30,6 @@ namespace ContentLoader
                 }
             }
             return decoded;
-        }
-
-        // uri next to the virtual path file, with "." and ".." segments folded (a ".." past the mount's
-        // root is dropped) and backslashes as slashes.
-        std::string ResolveNextTo(const std::string& file, const std::string& uri)
-        {
-            const size_t      mountEnd = file.find("://");
-            const size_t      rootEnd  = mountEnd == std::string::npos ? 0 : mountEnd + 3;
-            const std::string mount    = file.substr(0, rootEnd);
-            std::string       joined   = file.substr(rootEnd);
-            const size_t      slash    = joined.find_last_of("/\\");
-            joined = (slash == std::string::npos ? std::string() : joined.substr(0, slash + 1)) + uri;
-            std::replace(joined.begin(), joined.end(), '\\', '/');
-
-            std::vector<std::string> segments;
-            size_t                   start = 0;
-            while (start <= joined.size())
-            {
-                const size_t      end     = std::min(joined.find('/', start), joined.size());
-                const std::string segment = joined.substr(start, end - start);
-                if (segment == "..")
-                {
-                    if (!segments.empty())
-                        segments.pop_back();
-                }
-                else if (!segment.empty() && segment != ".")
-                {
-                    segments.push_back(segment);
-                }
-                start = end + 1;
-            }
-            std::string result = mount;
-            for (size_t i = 0; i < segments.size(); ++i)
-                result += (i ? "/" : "") + segments[i];
-            return result;
         }
 
         // The virtual path of a texture's image, or empty (with one warning) when it has none on disk.
@@ -100,24 +63,10 @@ namespace ContentLoader
         }
     }
 
-    std::optional<std::vector<LoadedMaterial>> LoadGltfMaterials(const std::string&           fileName,
-                                                                const FS::FileSystemManager& fileSystem)
+    std::optional<std::vector<LoadedMaterial>> ReadGltfMaterials(const std::string& virtualPath, const std::string& path)
     {
-        const std::string virtualPath = FS::ToAssetVirtualPath(fileName);
-        const auto        physPath    = fileSystem.ResolvePhysical(virtualPath);
-        if (!physPath)
-        {
-            LOGERROR("Cannot resolve material path: " + virtualPath);
-            return std::nullopt;
-        }
-        if (GetModelFormat(virtualPath) != ModelFormat::Gltf)
-        {
-            LOGERROR("Unsupported material file format: " + virtualPath);
-            return std::nullopt;
-        }
-
         tinygltf::Model model;
-        if (!LoadGltfModel(physPath->string(), model, false))
+        if (!LoadGltfModel(path, model, false))
             return std::nullopt;
 
         std::vector<LoadedMaterial> materials;
