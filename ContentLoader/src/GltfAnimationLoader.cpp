@@ -126,6 +126,11 @@ namespace ContentLoader
             return std::nullopt;
         }
         const std::string path = physPath->string();
+        if (GetModelFormat(path) == ModelFormat::Fbx)
+        {
+            LOGINFO("The animations of FBX [", path, "] are not read yet");
+            return std::vector<LoadedAnimationClip>{};
+        }
         if (GetModelFormat(path) != ModelFormat::Gltf)
         {
             LOGERROR("Unsupported animation file format: " + virtualPath);

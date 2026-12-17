@@ -1,10 +1,12 @@
 #include "FbxMeshLoader.hpp"
 
 #include "FbxScene.hpp"
+#include "FbxSkin.hpp"
 #include "api/Tangents.hpp"
 
 #include "Logger/api/Logger.hpp"
 
+#include <algorithm>
 #include <utility>
 #include <vector>
 
@@ -25,6 +27,21 @@ namespace ContentLoader
         };
         static_assert(sizeof(FbxVertex) == 8 * sizeof(float));
 
+        struct FbxBinding
+        {
+            uint32_t Joints[4];
+            float    Weights[4];
+        };
+        static_assert(sizeof(FbxBinding) == 8 * sizeof(float));
+
+        // A triangle list, one entry per corner.
+        struct FbxCorners
+        {
+            std::vector<FbxVertex>  Vertices;
+            std::vector<FbxBinding> Bindings; // empty in a file without skins
+            bool                    DroppedInfluences = false;
+        };
+
         // Adding zero turns -0 into +0, which are equal and differ in their bytes.
         float ToFloat(ufbx_real value) { return static_cast<float>(value) + 0.0f; }
 
@@ -38,16 +55,48 @@ namespace ContentLoader
             return slot < materials.count ? static_cast<int32_t>(materials.data[slot]->typed_id) : -1;
         }
 
-        // The mesh of one node as a triangle list in the scene's space, one entry per corner.
-        std::vector<FbxVertex> ReadCorners(const ufbx_node& node, const ufbx_mesh& mesh)
+        // Adds a corner's four strongest joints, their weights summing to 1, or joint 0 when its vertex has none.
+        void BindToSkin(const ufbx_skin_deformer& skin, const FbxSkeleton& skeleton, uint32_t vertex,
+                        FbxCorners& corners)
         {
-            const ufbx_matrix& toWorld       = node.geometry_to_world;
-            const ufbx_matrix  normalToWorld = ufbx_matrix_for_normals(&toWorld);
-            const bool         mirrored      = ufbx_matrix_determinant(&toWorld) < 0.0f;
+            FbxBinding& binding = corners.Bindings.emplace_back(FbxBinding{ {}, { 1.0f } });
+            if (vertex >= skin.vertices.count)
+            {
+                return;
+            }
+            // ufbx sorts a vertex's weights, strongest first.
+            const ufbx_skin_vertex& influences = skin.vertices.data[vertex];
+            const auto weight = [&](uint32_t i) -> const ufbx_skin_weight&
+            { return skin.weights.data[influences.weight_begin + i]; };
 
-            std::vector<uint32_t>  triangles(mesh.max_face_triangles * 3);
-            std::vector<FbxVertex> corners;
-            corners.reserve(mesh.num_triangles * 3);
+            uint32_t  count = 0;
+            ufbx_real sum   = 0.0f;
+            while (count < influences.num_weights && weight(count).weight > 0.0f)
+            {
+                sum += count < 4 ? weight(count).weight : 0.0f;
+                ++count;
+            }
+            for (uint32_t i = 0; i < std::min(count, 4u); ++i)
+            {
+                const ufbx_node& bone = *skin.clusters.data[weight(i).cluster_index]->bone_node;
+                binding.Joints[i]     = static_cast<uint32_t>(skeleton.JointOfNode[bone.typed_id]);
+                binding.Weights[i]    = ToFloat(weight(i).weight / sum);
+            }
+            corners.DroppedInfluences = corners.DroppedInfluences || count > 4;
+        }
+
+        FbxCorners ReadCorners(const ufbx_node& node, const ufbx_mesh& mesh, const FbxSkeleton& skeleton)
+        {
+            const ufbx_skin_deformer* const skin         = FindFbxSkin(mesh);
+            const uint32_t                  joint        = skeleton.IsEmpty() ? 0 : JointAbove(node, skeleton);
+            const ufbx_matrix&              toMesh       = skeleton.GeometryToMesh[node.typed_id];
+            const ufbx_matrix               normalToMesh = ufbx_matrix_for_normals(&toMesh);
+            const bool                      mirrored     = ufbx_matrix_determinant(&toMesh) < 0.0f;
+
+            std::vector<uint32_t> triangles(mesh.max_face_triangles * 3);
+            FbxCorners            corners;
+            corners.Vertices.reserve(mesh.num_triangles * 3);
+            corners.Bindings.reserve(skeleton.IsEmpty() ? 0 : mesh.num_triangles * 3);
             for (size_t i = 0; i < mesh.faces.count; ++i)
             {
                 const uint32_t triangleCount =
@@ -63,15 +112,23 @@ namespace ContentLoader
                     {
                         const uint32_t  index    = corner[slot];
                         const ufbx_vec3 position = ufbx_transform_position(
-                            &toWorld, ufbx_get_vertex_vec3(&mesh.vertex_position, index));
+                            &toMesh, ufbx_get_vertex_vec3(&mesh.vertex_position, index));
                         const ufbx_vec3 normal = ufbx_vec3_normalize(ufbx_transform_direction(
-                            &normalToWorld, ufbx_get_vertex_vec3(&mesh.vertex_normal, index)));
+                            &normalToMesh, ufbx_get_vertex_vec3(&mesh.vertex_normal, index)));
                         // FBX's v goes up, the engine's down.
                         const ufbx_vec2 uv = mesh.vertex_uv.exists ? ufbx_get_vertex_vec2(&mesh.vertex_uv, index)
                                                                    : ufbx_vec2{ 0.0f, 1.0f };
-                        corners.push_back({ { ToFloat(position.x), ToFloat(position.y), ToFloat(position.z) },
-                                            { ToFloat(normal.x), ToFloat(normal.y), ToFloat(normal.z) },
-                                            { ToFloat(uv.x), ToFloat(1.0f - uv.y) } });
+                        corners.Vertices.push_back({ { ToFloat(position.x), ToFloat(position.y), ToFloat(position.z) },
+                                                     { ToFloat(normal.x), ToFloat(normal.y), ToFloat(normal.z) },
+                                                     { ToFloat(uv.x), ToFloat(1.0f - uv.y) } });
+                        if (skin != nullptr)
+                        {
+                            BindToSkin(*skin, skeleton, mesh.vertex_indices.data[index], corners);
+                        }
+                        else if (!skeleton.IsEmpty())
+                        {
+                            corners.Bindings.push_back({ { joint }, { 1.0f } });
+                        }
                     }
                 }
             }
@@ -79,19 +136,24 @@ namespace ContentLoader
         }
 
         // Appends one node's mesh, its equal corners welded. Logs and returns false on failure.
-        bool AppendNode(const ufbx_node& node, const std::string& path, LoadedMesh& loaded)
+        bool AppendNode(const ufbx_node& node, const FbxSkeleton& skeleton, const std::string& path, LoadedMesh& loaded,
+                        bool& droppedInfluences)
         {
-            std::vector<FbxVertex> corners = ReadCorners(node, *node.mesh);
-            if (corners.empty())
+            FbxCorners corners = ReadCorners(node, *node.mesh, skeleton);
+            droppedInfluences  = droppedInfluences || corners.DroppedInfluences;
+            if (corners.Vertices.empty())
             {
                 return true;
             }
 
-            std::vector<uint32_t>    indices(corners.size());
-            const ufbx_vertex_stream stream{ corners.data(), corners.size(), sizeof(FbxVertex) };
+            const size_t             cornerCount = corners.Vertices.size();
+            std::vector<uint32_t>    indices(cornerCount);
+            const ufbx_vertex_stream streams[] = { { corners.Vertices.data(), cornerCount, sizeof(FbxVertex) },
+                                                   { corners.Bindings.data(), cornerCount, sizeof(FbxBinding) } };
             ufbx_error               error{};
+            const size_t             streamCount = skeleton.IsEmpty() ? 1 : 2;
             const size_t             vertexCount =
-                ufbx_generate_indices(&stream, 1, indices.data(), indices.size(), nullptr, &error);
+                ufbx_generate_indices(streams, streamCount, indices.data(), indices.size(), nullptr, &error);
             if (error.type != UFBX_ERROR_NONE)
             {
                 LOGERROR("Failed to index FBX [", path,
@@ -102,12 +164,20 @@ namespace ContentLoader
             const auto baseVertex = static_cast<uint32_t>(loaded.vertices.size());
             for (size_t i = 0; i < vertexCount; ++i)
             {
-                const FbxVertex& corner = corners[i];
+                const FbxVertex& corner = corners.Vertices[i];
                 LoadedVertexData vertex;
                 vertex.position = HM::Vector3(corner.Position[0], corner.Position[1], corner.Position[2]);
                 vertex.normal   = HM::Vector3(corner.Normal[0], corner.Normal[1], corner.Normal[2]);
                 vertex.uv       = HM::Vector2(corner.Uv[0], corner.Uv[1]);
                 loaded.vertices.push_back(vertex);
+                if (!skeleton.IsEmpty())
+                {
+                    const FbxBinding& binding = corners.Bindings[i];
+                    loaded.Joints.push_back(
+                        HM::Vector4u(binding.Joints[0], binding.Joints[1], binding.Joints[2], binding.Joints[3]));
+                    loaded.Weights.push_back(
+                        HM::Vector4(binding.Weights[0], binding.Weights[1], binding.Weights[2], binding.Weights[3]));
+                }
             }
             for (const uint32_t index : indices)
             {
@@ -170,10 +240,12 @@ namespace ContentLoader
             return std::nullopt;
         }
 
-        LoadedMesh loaded;
+        const FbxSkeleton skeleton          = FindFbxSkeleton(*scene, path);
+        bool              droppedInfluences = false;
+        LoadedMesh        loaded;
         for (const ufbx_node* node : scene->nodes)
         {
-            if (node->mesh != nullptr && !AppendNode(*node, path, loaded))
+            if (node->mesh != nullptr && !AppendNode(*node, skeleton, path, loaded, droppedInfluences))
             {
                 return std::nullopt;
             }
@@ -182,6 +254,14 @@ namespace ContentLoader
         {
             LOGERROR("FBX [", path, "] has no mesh");
             return std::nullopt;
+        }
+        if (!skeleton.IsEmpty())
+        {
+            loaded.Skin = ToLoadedSkin(skeleton);
+        }
+        if (droppedInfluences)
+        {
+            LOGWARNING("FBX [", path, "] binds vertices to more than 4 joints; the strongest 4 are kept.");
         }
         loaded.MaterialIndex = FindMaterial(*scene, path);
         GenerateTangents(loaded.vertices, loaded.indices);

@@ -32,7 +32,8 @@ namespace ContentLoader
         options.file_format            = UFBX_FILE_FORMAT_FBX;
         options.no_format_from_content = true;
         options.ignore_embedded        = true;
-        options.ignore_animation       = true;
+        // Animation is read even for a mesh: whether a bone's scale moves decides if ufbx splits it in two (see
+        // FbxSkin), and the mesh and its clips must have the same joints.
 
         const size_t memoryLimit              = MEMORY_ALLOWANCE + bytes.size() * MEMORY_ALLOWANCE_PER_BYTE;
         options.temp_allocator.memory_limit   = memoryLimit;

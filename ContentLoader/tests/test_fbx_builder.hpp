@@ -1,8 +1,12 @@
 #pragma once
 
+#include "HedgehogMath/api/Matrix.hpp"
+#include "HedgehogMath/api/Quaternion.hpp"
 #include "HedgehogMath/api/Vector.hpp"
 
 #include <cstdint>
+#include <map>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -47,7 +51,28 @@ namespace FbxTest
         HM::Vector3 Scale                = HM::Vector3(1.0f, 1.0f, 1.0f);
         HM::Vector3 GeometricTranslation = HM::Vector3(0.0f, 0.0f, 0.0f);
         HM::Vector3 GeometricScale       = HM::Vector3(1.0f, 1.0f, 1.0f);
+        // 2 ignores the parent's own scale, as Maya's joints do; FbxBuilder::World does not know it.
+        int InheritType = 1;
     };
+
+    // One bone of a skin: its pull on the mesh's vertices, and where it was when they were bound, by default where its
+    // node is. A rotation is about one axis.
+    struct FbxCluster
+    {
+        int64_t                      Bone = 0;
+        std::vector<int>             Vertices;
+        std::vector<float>           Weights;
+        std::optional<HM::Matrix4x4> BindToWorld;
+    };
+
+    inline HM::Matrix4x4 ToMatrix(const FbxTransform& transform)
+    {
+        const HM::Vector3& t = transform.Translation;
+        const HM::Vector3& s = transform.Scale;
+        return HM::Matrix4x4::GetTranslation(t.x(), t.y(), t.z()) *
+               HM::Quaternion::FromEuler(transform.RotationDegrees).ToMatrix() *
+               HM::Matrix4x4::GetScale(s.x(), s.y(), s.z());
+    }
 
     // Objects are added in order and joined by Connect; 0 is the scene's root.
     class FbxBuilder
@@ -64,6 +89,8 @@ namespace FbxTest
         std::string Objects;
         std::string Connections;
         int64_t     NextId = 1000;
+        // Of each node, in the file's own axes and unit.
+        std::map<int64_t, HM::Matrix4x4> World = { { 0, HM::Matrix4x4::GetIdentity() } };
 
         void Connect(int64_t child, int64_t parent)
         {
@@ -115,6 +142,7 @@ namespace FbxTest
         int64_t AddNode(const std::string& name, const FbxTransform& transform = {}, int64_t parent = 0)
         {
             const int64_t id = NextId++;
+            World[id]        = World[parent] * ToMatrix(transform);
             Objects += "Model: " + std::to_string(id) + ", \"Model::" + name + "\", \"Mesh\" {\nVersion: 232\n" +
                        "Properties70:  {\n" +
                        Property("Lcl Translation", "\"Lcl Translation\", \"\", \"A\"", transform.Translation) +
@@ -122,6 +150,7 @@ namespace FbxTest
                        Property("Lcl Scaling", "\"Lcl Scaling\", \"\", \"A\"", transform.Scale) +
                        Property("GeometricTranslation", "\"Vector3D\", \"Vector\", \"\"", transform.GeometricTranslation) +
                        Property("GeometricScaling", "\"Vector3D\", \"Vector\", \"\"", transform.GeometricScale) +
+                       "P: \"InheritType\", \"enum\", \"\", \"\"," + std::to_string(transform.InheritType) + "\n" +
                        "}\n}\n";
             Connect(id, parent);
             return id;
@@ -134,6 +163,27 @@ namespace FbxTest
             const int64_t node = AddNode(name, transform, parent);
             Connect(mesh, node);
             return node;
+        }
+
+        // Binds mesh, drawn by node, to bones, which are nodes added before.
+        int64_t AddSkin(int64_t mesh, int64_t node, const std::vector<FbxCluster>& clusters)
+        {
+            const int64_t skin = NextId++;
+            Objects += "Deformer: " + std::to_string(skin) +
+                       ", \"Deformer::\", \"Skin\" {\nVersion: 101\nLink_DeformAcuracy: 50\n}\n";
+            Connect(skin, mesh);
+            for (const FbxCluster& cluster : clusters)
+            {
+                const HM::Matrix4x4 boneToWorld = cluster.BindToWorld.value_or(World[cluster.Bone]);
+                const int64_t       id          = NextId++;
+                Objects += "Deformer: " + std::to_string(id) + ", \"SubDeformer::\", \"Cluster\" {\nVersion: 100\n" +
+                           Array("Indexes", cluster.Vertices) + Array("Weights", cluster.Weights) +
+                           Array("Transform", Elements(boneToWorld.Inverse() * World[node])) +
+                           Array("TransformLink", Elements(boneToWorld)) + "}\n";
+                Connect(id, skin);
+                Connect(cluster.Bone, id);
+            }
+            return skin;
         }
 
         // Joins a node's material slots in the order they are added.
@@ -162,6 +212,19 @@ namespace FbxTest
         }
 
     private:
+        static std::vector<float> Elements(const HM::Matrix4x4& matrix)
+        {
+            std::vector<float> elements;
+            for (size_t column = 0; column < 4; ++column)
+            {
+                for (size_t row = 0; row < 4; ++row)
+                {
+                    elements.push_back(matrix[column][row]);
+                }
+            }
+            return elements;
+        }
+
         static std::string Property(const char* name, const char* type, const HM::Vector3& value)
         {
             return std::string("P: \"") + name + "\", " + type + "," +
