@@ -32,11 +32,12 @@ in any case; never compare extensions by hand. Only `src/GltfModel` then tells `
   FBX stack is baked by ufbx at 30 Hz with keys reduced, then cut to the stack's range and moved to start at 0 here
   (not with ufbx's `trim_start_time`, which misplaces children of split bones). What moves above the topmost joints moves
   them.
-- `LoadMaterials`: factors, alpha mode, cutoff, double-sidedness and map paths, without decoding images; embedded ones are
-  skipped with a warning. `LoadGltfMaterials` is the same for glTF alone. glTF names an image next to the file whether it
-  exists or not; FBX (`src/FbxMaterialLoader`) looks for it there and in `textures/` folders, and never opens the absolute
-  paths FBX files carry. An FBX texture replaces the value it is connected to, as in the programs that write them. ufbx
-  gives Phong no opacity, so it comes from the transparency colour and factor.
+- `LoadMaterials`: factors, alpha mode, cutoff, double-sidedness and map paths, without decoding images.
+  `LoadEmbeddedImages` gives an FBX's embedded ones and the paths to store them at, where `LoadMaterials` then finds
+  them; a glTF's are skipped with a warning. `LoadGltfMaterials` is the same for glTF alone. glTF names an image next
+  to the file whether it exists or not; FBX (`src/FbxMaterialLoader`) looks for it there and in `textures/` folders,
+  and never opens the absolute paths FBX files carry. An FBX texture replaces the value it is connected to, as in the
+  programs that write them. ufbx gives Phong no opacity, so it comes from the transparency colour and factor.
 
 ## Textures, fonts, environments
 

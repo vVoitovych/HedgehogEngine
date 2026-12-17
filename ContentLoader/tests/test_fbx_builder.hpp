@@ -247,9 +247,9 @@ namespace FbxTest
             return id;
         }
 
-        // An image connected to each of a material's properties named.
-        void AddTexture(int64_t material, const std::vector<std::string>& properties, const std::string& relative,
-                        const std::string& absolute = "")
+        // An image connected to each of a material's properties named. embedded is the content of one inside the file.
+        int64_t AddTexture(int64_t material, const std::vector<std::string>& properties, const std::string& relative,
+                        const std::string& absolute = "", const std::string& embedded = "")
         {
             const int64_t id = NextId++;
             Objects += "Texture: " + std::to_string(id) + ", \"Texture::Image\", \"\" {\nType: \"TextureVideoClip\"\nVersion: 202\n"
@@ -258,6 +258,21 @@ namespace FbxTest
             {
                 ConnectProperty(id, material, property);
             }
+            if (!embedded.empty())
+            {
+                Connect(AddVideo(relative, absolute, embedded), id);
+            }
+            return id;
+        }
+
+        // The content of an image, which the textures it is connected to show.
+        int64_t AddVideo(const std::string& relative, const std::string& absolute, const std::string& embedded)
+        {
+            const int64_t id = NextId++;
+            Objects += "Video: " + std::to_string(id) + ", \"Video::Image\", \"Clip\" {\nType: \"Clip\"\nFilename: \"" +
+                       absolute + "\"\nRelativeFilename: \"" + relative + "\"\nContent: , \"" + Base64(embedded) +
+                       "\"\n}\n";
+            return id;
         }
 
         static std::string Number(const std::string& name, double value)
@@ -303,6 +318,25 @@ namespace FbxTest
         {
             Connections += "C: \"OP\"," + std::to_string(child) + "," + std::to_string(parent) + ", \"" + property +
                            "\"\n";
+        }
+
+        static std::string Base64(const std::string& bytes)
+        {
+            static constexpr char DIGITS[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+            std::string           text;
+            for (size_t i = 0; i < bytes.size(); i += 3)
+            {
+                uint32_t group = 0;
+                for (size_t j = 0; j < 3; ++j)
+                {
+                    group = group << 8 | (i + j < bytes.size() ? static_cast<unsigned char>(bytes[i + j]) : 0u);
+                }
+                for (size_t digit = 0; digit < 4; ++digit)
+                {
+                    text += i + digit <= bytes.size() ? DIGITS[group >> (18 - 6 * digit) & 63] : '=';
+                }
+            }
+            return text;
         }
 
         static std::vector<float> Elements(const HM::Matrix4x4& matrix)
