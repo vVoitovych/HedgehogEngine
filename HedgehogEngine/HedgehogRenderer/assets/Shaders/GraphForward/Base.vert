@@ -22,6 +22,9 @@ layout(push_constant) uniform constants
     mat4 model;
 } PushConstants;
 
+// The depth prepass's shaders compute this alike, so the less_or_equal depth test passes.
+invariant gl_Position;
+
 void main()
 {
     outWorldPosition = PushConstants.model * vec4(inPosition, 1.0f);

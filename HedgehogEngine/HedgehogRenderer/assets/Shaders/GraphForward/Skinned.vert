@@ -28,6 +28,9 @@ layout(push_constant) uniform constants
     uint paletteOffset;
 } PushConstants;
 
+// The depth prepass's shaders compute this alike, so the less_or_equal depth test passes.
+invariant gl_Position;
+
 // Base.vert with each vertex first moved by its joints (its normal and tangent turned with it): the
 // same outputs, so Base.frag shades it.
 void main()

@@ -18,8 +18,13 @@ layout(push_constant) uniform constants
     uint paletteOffset;
 } PushConstants;
 
+// Forward tests less_or_equal against this depth: the same expressions as GraphForward/Skinned.vert, and
+// invariant in both, so both passes round alike.
+invariant gl_Position;
+
 void main()
 {
-    const mat4 skin = SkinMatrix(inJoints, inWeights, PushConstants.paletteOffset);
-    gl_Position = ubo.viewProj * PushConstants.model * skin * vec4(inPosition, 1.0f);
+    const mat4 skinnedModel  = PushConstants.model * SkinMatrix(inJoints, inWeights, PushConstants.paletteOffset);
+    const vec4 worldPosition = skinnedModel * vec4(inPosition, 1.0f);
+    gl_Position = ubo.viewProj * worldPosition;
 }
