@@ -1,6 +1,6 @@
 # ContentLoader (DLL, namespace `ContentLoader`)
 
-Turns files into plain data: meshes (OBJ, glTF, GLB), textures (stb_image), fonts (stb_truetype), animations and
+Turns files into plain data: meshes (OBJ, glTF, GLB, FBX), textures (stb_image), fonts (stb_truetype), animations and
 materials from glTF, HDR environments and their bake, DDS compressed textures, mesh LODs. Results are plain structs
 (`api/Loaded*.hpp`) so header-only users (HedgehogUI, HedgehogAnimation) need no link. Every loader takes an
 `FS::FileSystemManager` and a path under `assets://` unless it names a mount, and logs once and returns nullopt on
@@ -19,6 +19,9 @@ in any case; never compare extensions by hand. Only `src/GltfModel` then tells `
 - glTF accessors go through one stride-aware reader (`src/GltfModel`: `ReadAccessor`, `FindSkin`, `OrderSkinJoints`,
   the one place joints are ordered). Each primitive's indices are offset by the vertices before it; one mesh is one
   draw, so several materials in one mesh keep the first with a warning.
+- FBX goes through ufbx: `src/FbxScene` (`LoadFbxScene`) is the one place a file is opened, converted to right-handed,
+  Y-up metres with the unit baked into the geometry. `src/FbxMeshLoader` adds each mesh once per node that draws it, by
+  its `geometry_to_world`, reversing the winding of a mirrored one. A skinned file loads as a static mesh.
 - `LoadAnimations`: clips on the same joint indices as `LoadMesh`'s skin; CUBICSPLINE keeps value keys as Linear.
 - `LoadGltfMaterials`: factors, alpha mode, cutoff, double-sidedness and map paths resolved next to the file, without
   decoding images. Embedded images are skipped with a warning.
@@ -43,5 +46,6 @@ once. `ClearPrefetched` drops the rest. Loads are safe to run concurrently throu
 ## Tests
 
 `ContentLoaderTest`: hermetic files written into a `TempDir`; glTF built in memory by `tests/test_gltf_builder.hpp`
-(`GltfTest::GltfBuilder`, also used by HedgehogEngineTest and ScriptingTest); a Radiance writer in `test_hdr_files.hpp`;
+(`GltfTest::GltfBuilder`, also used by HedgehogEngineTest and ScriptingTest), ASCII FBX by
+`tests/test_fbx_builder.hpp`; a Radiance writer in `test_hdr_files.hpp`;
 `tests/data/Karla-Regular.ttf` found through `__FILE__`.

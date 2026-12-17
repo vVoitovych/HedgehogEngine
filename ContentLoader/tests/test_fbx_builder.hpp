@@ -1,0 +1,184 @@
+#pragma once
+
+#include "HedgehogMath/api/Vector.hpp"
+
+#include <cstdint>
+#include <sstream>
+#include <string>
+#include <vector>
+
+// Test-only helper that writes small ASCII FBX 7.4 files in memory, so the loader tests need no asset files.
+namespace FbxTest
+{
+    template<typename T>
+    std::string Join(const std::vector<T>& values)
+    {
+        std::ostringstream text;
+        text.precision(9);
+        for (size_t i = 0; i < values.size(); ++i)
+        {
+            text << (i > 0 ? "," : "") << values[i];
+        }
+        return text.str();
+    }
+
+    template<typename T>
+    std::string Array(const char* name, const std::vector<T>& values)
+    {
+        return std::string(name) + ": *" + std::to_string(values.size()) + " {\na: " + Join(values) + "\n}\n";
+    }
+
+    // A polygon mesh. Normals (xyz) and Uvs (uv) are one per polygon corner, Materials one per polygon;
+    // each may be empty, which leaves it out of the file.
+    struct FbxMesh
+    {
+        std::vector<HM::Vector3>      Positions;
+        std::vector<std::vector<int>> Polygons;
+        std::vector<float>            Normals;
+        std::vector<float>            Uvs;
+        std::vector<int>              Materials;
+    };
+
+    // A node's transform as FBX writes it: the Lcl properties, then the geometric ones that move only its mesh.
+    struct FbxTransform
+    {
+        HM::Vector3 Translation          = HM::Vector3(0.0f, 0.0f, 0.0f);
+        HM::Vector3 RotationDegrees      = HM::Vector3(0.0f, 0.0f, 0.0f);
+        HM::Vector3 Scale                = HM::Vector3(1.0f, 1.0f, 1.0f);
+        HM::Vector3 GeometricTranslation = HM::Vector3(0.0f, 0.0f, 0.0f);
+        HM::Vector3 GeometricScale       = HM::Vector3(1.0f, 1.0f, 1.0f);
+    };
+
+    // Objects are added in order and joined by Connect; 0 is the scene's root.
+    class FbxBuilder
+    {
+    public:
+        // Y-up, right-handed and in metres, the engine's space. FBX's default unit is the centimetre,
+        // a UnitScaleFactor of 1.
+        int    UpAxis        = 1;
+        int    FrontAxis     = 2;
+        int    FrontAxisSign = 1;
+        int    CoordAxisSign = 1;
+        double UnitScale     = 100.0;
+
+        std::string Objects;
+        std::string Connections;
+        int64_t     NextId = 1000;
+
+        void Connect(int64_t child, int64_t parent)
+        {
+            Connections += "C: \"OO\"," + std::to_string(child) + "," + std::to_string(parent) + "\n";
+        }
+
+        int64_t AddMesh(const FbxMesh& mesh)
+        {
+            std::vector<float> positions;
+            for (const HM::Vector3& position : mesh.Positions)
+            {
+                positions.insert(positions.end(), { position.x(), position.y(), position.z() });
+            }
+            // A polygon's last corner is written as its complement.
+            std::vector<int> corners;
+            for (const std::vector<int>& polygon : mesh.Polygons)
+            {
+                corners.insert(corners.end(), polygon.begin(), polygon.end());
+                corners.back() = ~corners.back();
+            }
+
+            const int64_t id = NextId++;
+            Objects += "Geometry: " + std::to_string(id) + ", \"Geometry::\", \"Mesh\" {\n" +
+                       Array("Vertices", positions) + Array("PolygonVertexIndex", corners) + "GeometryVersion: 124\n";
+            std::string layer;
+            const auto  addLayer = [&](const char* type, const char* mapping, const char* reference,
+                                      const std::string& data)
+            {
+                Objects += std::string(type) + ": 0 {\nVersion: 101\nName: \"\"\nMappingInformationType: \"" + mapping +
+                           "\"\nReferenceInformationType: \"" + reference + "\"\n" + data + "}\n";
+                layer += std::string("LayerElement:  {\nType: \"") + type + "\"\nTypedIndex: 0\n}\n";
+            };
+            if (!mesh.Normals.empty())
+            {
+                addLayer("LayerElementNormal", "ByPolygonVertex", "Direct", Array("Normals", mesh.Normals));
+            }
+            if (!mesh.Uvs.empty())
+            {
+                addLayer("LayerElementUV", "ByPolygonVertex", "Direct", Array("UV", mesh.Uvs));
+            }
+            if (!mesh.Materials.empty())
+            {
+                addLayer("LayerElementMaterial", "ByPolygon", "IndexToDirect", Array("Materials", mesh.Materials));
+            }
+            Objects += "Layer: 0 {\nVersion: 100\n" + layer + "}\n}\n";
+            return id;
+        }
+
+        int64_t AddNode(const std::string& name, const FbxTransform& transform = {}, int64_t parent = 0)
+        {
+            const int64_t id = NextId++;
+            Objects += "Model: " + std::to_string(id) + ", \"Model::" + name + "\", \"Mesh\" {\nVersion: 232\n" +
+                       "Properties70:  {\n" +
+                       Property("Lcl Translation", "\"Lcl Translation\", \"\", \"A\"", transform.Translation) +
+                       Property("Lcl Rotation", "\"Lcl Rotation\", \"\", \"A\"", transform.RotationDegrees) +
+                       Property("Lcl Scaling", "\"Lcl Scaling\", \"\", \"A\"", transform.Scale) +
+                       Property("GeometricTranslation", "\"Vector3D\", \"Vector\", \"\"", transform.GeometricTranslation) +
+                       Property("GeometricScaling", "\"Vector3D\", \"Vector\", \"\"", transform.GeometricScale) +
+                       "}\n}\n";
+            Connect(id, parent);
+            return id;
+        }
+
+        // A node drawing mesh, which may be drawn by several.
+        int64_t AddMeshNode(const std::string& name, int64_t mesh, const FbxTransform& transform = {},
+                            int64_t parent = 0)
+        {
+            const int64_t node = AddNode(name, transform, parent);
+            Connect(mesh, node);
+            return node;
+        }
+
+        // Joins a node's material slots in the order they are added.
+        int64_t AddMaterial(const std::string& name, int64_t node)
+        {
+            const int64_t id = NextId++;
+            Objects += "Material: " + std::to_string(id) + ", \"Material::" + name +
+                       "\", \"\" {\nVersion: 102\nShadingModel: \"phong\"\nMultiLayer: 0\n}\n";
+            Connect(id, node);
+            return id;
+        }
+
+        std::string Build() const
+        {
+            const auto setting = [](const char* name, int value)
+            { return std::string("P: \"") + name + "\", \"int\", \"Integer\", \"\"," + std::to_string(value) + "\n"; };
+            std::ostringstream unit;
+            unit << UnitScale;
+            return "; FBX 7.4.0 project file\nFBXHeaderExtension:  {\nFBXHeaderVersion: 1003\nFBXVersion: 7400\n}\n"
+                   "GlobalSettings:  {\nVersion: 1000\nProperties70:  {\n" +
+                   setting("UpAxis", UpAxis) + setting("UpAxisSign", 1) + setting("FrontAxis", FrontAxis) +
+                   setting("FrontAxisSign", FrontAxisSign) + setting("CoordAxis", 0) +
+                   setting("CoordAxisSign", CoordAxisSign) +
+                   "P: \"UnitScaleFactor\", \"double\", \"Number\", \"\"," + unit.str() +
+                   "\n}\n}\nObjects:  {\n" + Objects + "}\nConnections:  {\n" + Connections + "}\n";
+        }
+
+    private:
+        static std::string Property(const char* name, const char* type, const HM::Vector3& value)
+        {
+            return std::string("P: \"") + name + "\", " + type + "," +
+                   Join(std::vector<float>{ value.x(), value.y(), value.z() }) + "\n";
+        }
+    };
+
+    // The box from (0, 0, 0) to size, its faces counter-clockwise seen from outside.
+    inline FbxMesh Box(const HM::Vector3& size)
+    {
+        FbxMesh mesh;
+        for (int corner = 0; corner < 8; ++corner)
+        {
+            mesh.Positions.push_back(HM::Vector3((corner & 1) != 0 ? size.x() : 0.0f, (corner & 2) != 0 ? size.y() : 0.0f,
+                                                 (corner & 4) != 0 ? size.z() : 0.0f));
+        }
+        mesh.Polygons = { { 4, 5, 7, 6 }, { 0, 2, 3, 1 }, { 1, 3, 7, 5 }, { 0, 4, 6, 2 }, { 2, 6, 7, 3 }, { 0, 1, 5, 4 } };
+        return mesh;
+    }
+}
