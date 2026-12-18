@@ -84,54 +84,17 @@ namespace Renderer
         return error ? std::nullopt : std::optional(writeTime);
     }
 
-    bool GraphAssetLibrary::RegisterDirectory(const std::filesystem::path& directory)
-    {
-        std::error_code error;
-        if (!std::filesystem::is_directory(directory, error))
-            return false;
-
-        m_MountedDirectory.clear();
-        m_DirectoryFiles = nullptr;
-        m_Directory      = directory;
-        const auto writeTime = std::filesystem::last_write_time(directory, error);
-        m_DirectoryWriteTime = error ? std::nullopt : std::optional(writeTime);
-        RegisterNewDirectoryFiles();
-        return true;
-    }
-
     bool GraphAssetLibrary::RegisterMountedDirectory(const std::string& virtualDirectory,
                                                      const FS::FileSystemManager& files)
     {
         if (!files.ListDirectory(virtualDirectory))
             return false;
 
-        m_Directory.clear();
         m_MountedDirectory   = virtualDirectory;
         m_DirectoryFiles     = &files;
         m_DirectoryWriteTime = files.GetWriteTime(virtualDirectory);
         RegisterNewMountedDirectoryFiles();
         return true;
-    }
-
-    std::vector<std::string> GraphAssetLibrary::RegisterNewDirectoryFiles()
-    {
-        std::vector<std::string> loaded;
-        std::error_code error;
-        for (const auto& item : std::filesystem::directory_iterator(m_Directory, error))
-        {
-            const std::filesystem::path& file = item.path();
-            if (!item.is_regular_file(error) || file.extension() != GRAPH_EXTENSION)
-                continue;
-            const std::string name = file.stem().string();
-            if (m_Entries.contains(name))
-                continue;
-            if (Register(name, file))
-            {
-                LOGINFO("Registered graph '", name, "' from ", file.string());
-                loaded.push_back(name);
-            }
-        }
-        return loaded;
     }
 
     std::vector<std::string> GraphAssetLibrary::RegisterNewMountedDirectoryFiles()
@@ -164,24 +127,14 @@ namespace Renderer
     std::vector<std::string> GraphAssetLibrary::Poll()
     {
         std::vector<std::string> reloaded;
-        if (!m_Directory.empty() || m_DirectoryFiles)
+        if (m_DirectoryFiles)
         {
-            std::optional<std::filesystem::file_time_type> writeTime;
-            if (m_DirectoryFiles)
-            {
-                writeTime = m_DirectoryFiles->GetWriteTime(m_MountedDirectory);
-            }
-            else
-            {
-                std::error_code error;
-                const auto      time = std::filesystem::last_write_time(m_Directory, error);
-                if (!error)
-                    writeTime = time;
-            }
+            const std::optional<std::filesystem::file_time_type> writeTime =
+                m_DirectoryFiles->GetWriteTime(m_MountedDirectory);
             if (writeTime && writeTime != m_DirectoryWriteTime)
             {
                 m_DirectoryWriteTime = writeTime;
-                reloaded = m_DirectoryFiles ? RegisterNewMountedDirectoryFiles() : RegisterNewDirectoryFiles();
+                reloaded             = RegisterNewMountedDirectoryFiles();
             }
         }
 
@@ -199,45 +152,36 @@ namespace Renderer
         return reloaded;
     }
 
-    const GraphAsset* GraphAssetLibrary::FindOrLoad(std::string_view reference, const VirtualPathResolver& resolveVirtual)
-    {
-        const std::string key = NormalizeGraphReference(reference);
-        if (m_Entries.contains(key) || ClassifyGraphReference(key) == GraphReferenceKind::Name)
-            return Find(key);
-
-        // The key is only for lookup; the file keeps the caller's spelling, drive letter included.
-        std::optional<std::filesystem::path> file;
-        if (!IsVirtualGraphPath(key))
-            file = std::filesystem::path(std::string(reference));
-        else if (resolveVirtual)
-            file = resolveVirtual(key);
-
-        std::error_code error;
-        if (!file || !std::filesystem::is_regular_file(*file, error))
-        {
-            m_MissingFiles[key] = "graph file '" + key + "' does not exist";
-            return nullptr;
-        }
-        m_MissingFiles.erase(key);
-        (void)Register(key, *file); // a failed first load is recorded for GetLastError()
-        return Find(key);
-    }
-
     const GraphAsset* GraphAssetLibrary::FindOrLoad(std::string_view reference, const FS::FileSystemManager& files)
     {
         const std::string key = NormalizeGraphReference(reference);
         if (m_Entries.contains(key) || ClassifyGraphReference(key) == GraphReferenceKind::Name)
             return Find(key);
-        if (!IsVirtualGraphPath(key))
-            return FindOrLoad(reference, VirtualPathResolver{});
 
-        if (!files.IsFile(key))
+        // A failed first load is recorded for GetLastError(). An absolute path is read from disk and keeps
+        // the caller's spelling, drive letter included; the key is only for lookup.
+        if (IsVirtualGraphPath(key))
         {
-            m_MissingFiles[key] = "graph file '" + key + "' does not exist";
-            return nullptr;
+            if (!files.IsFile(key))
+            {
+                m_MissingFiles[key] = "graph file '" + key + "' does not exist";
+                return nullptr;
+            }
+            m_MissingFiles.erase(key);
+            (void)RegisterMounted(key, key, files);
         }
-        m_MissingFiles.erase(key);
-        (void)RegisterMounted(key, key, files); // a failed first load is recorded for GetLastError()
+        else
+        {
+            const std::filesystem::path file(std::string{ reference });
+            std::error_code             error;
+            if (!std::filesystem::is_regular_file(file, error))
+            {
+                m_MissingFiles[key] = "graph file '" + key + "' does not exist";
+                return nullptr;
+            }
+            m_MissingFiles.erase(key);
+            (void)Register(key, file);
+        }
         return Find(key);
     }
 

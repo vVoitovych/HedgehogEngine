@@ -4,7 +4,6 @@
 #include "PassBuilderRegistry.hpp"
 
 #include <filesystem>
-#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -29,10 +28,10 @@ namespace Renderer
     // passes hold no state, replacing the asset is all a hot reload needs: the next frame builds
     // the new graph.
     //
-    // Files come from disk (Register, RegisterDirectory, FindOrLoad with a resolver) or through a
-    // FileSystemManager (RegisterMountedDirectory, FindOrLoad with one). Those keep their virtual path,
-    // are read with ReadTextFile and watched with GetWriteTime, so they load from any mount; one on a
-    // mount without write times is never reloaded. FrameRenderer registers the engine's graph directory.
+    // Files come through a FileSystemManager (RegisterMountedDirectory, FindOrLoad): they keep their
+    // virtual path, are read with ReadTextFile and watched with GetWriteTime, so they load from any
+    // mount; one on a mount without write times is never reloaded. Register and absolute-path
+    // references read from disk. FrameRenderer registers the engine's graph directory.
     class GraphAssetLibrary
     {
     public:
@@ -42,15 +41,11 @@ namespace Renderer
         // stays registered with no known-good asset, and a fixed edit is picked up by Poll().
         [[nodiscard]] bool Register(const std::string& name, const std::filesystem::path& file);
 
-        // Registers every "*.graph" file in directory under its file stem ("game.graph" is "game"),
-        // and watches the directory: Poll() registers files added to it later. Returns false if the
-        // directory does not exist. A file that fails its first load is registered all the same,
-        // like Register().
-        bool RegisterDirectory(const std::filesystem::path& directory);
-
-        // RegisterDirectory through files: virtualDirectory is a virtual path ("engine://Content/Graphs"),
-        // its files are read through files, which must outlive this library. One directory is watched at
-        // a time, of either kind: this replaces an earlier RegisterDirectory, and the reverse.
+        // Registers every "*.graph" file in virtualDirectory (a virtual path such as
+        // "engine://Content/Graphs") under its file stem ("game.graph" is "game"), read through files,
+        // which must outlive this library, and watches the folder: Poll() registers files added to it
+        // later. Returns false if the folder does not exist. A file that fails its first load is
+        // registered all the same, like Register(). One folder is watched; a second call replaces it.
         [[nodiscard]] bool RegisterMountedDirectory(const std::string& virtualDirectory,
                                                     const FS::FileSystemManager& files);
 
@@ -61,16 +56,12 @@ namespace Renderer
         // briefly missing mid-save is not a change.
         std::vector<std::string> Poll();
 
-        // Resolves a virtual path ("assets://...") to a physical file, or nothing.
-        using VirtualPathResolver = std::function<std::optional<std::filesystem::path>(std::string_view)>;
-
         // The last known-good asset a graph reference names, registering a file reference on first
         // use: it is loaded, watched by Poll() like any other, and keyed by its normalized reference.
-        // A file that does not exist is not registered; GetLastError says so, and each later call
-        // looks for it again, so a file created afterwards is picked up. nullptr for an unknown name.
-        const GraphAsset* FindOrLoad(std::string_view reference, const VirtualPathResolver& resolveVirtual);
-        // The same, reading a virtual-path reference through files (which must outlive this
-        // library); an absolute-path reference is still read from disk.
+        // A virtual path is read through files (which must outlive this library), an absolute path
+        // from disk. A file that does not exist is not registered; GetLastError says so, and each
+        // later call looks for it again, so a file created afterwards is picked up. nullptr for an
+        // unknown name.
         const GraphAsset* FindOrLoad(std::string_view reference, const FS::FileSystemManager& files);
 
         // The last known-good asset, or nullptr if reference has never loaded successfully. Unlike
@@ -111,7 +102,6 @@ namespace Renderer
         bool Load(const std::string& name, Entry& entry) const;
         // Registers the watched directory's graph files that are not registered yet. Returns the
         // names that loaded.
-        std::vector<std::string> RegisterNewDirectoryFiles();
         std::vector<std::string> RegisterNewMountedDirectoryFiles();
 
         const PassBuilderRegistry&             m_Registry;
@@ -120,8 +110,7 @@ namespace Renderer
         // File references FindOrLoad could not find, with the error GetLastError reports.
         std::unordered_map<std::string, std::string> m_MissingFiles;
 
-        // The watched directory: a physical one, or a virtual one read through m_DirectoryFiles.
-        std::filesystem::path                          m_Directory;
+        // The watched directory, read through m_DirectoryFiles.
         std::string                                    m_MountedDirectory;
         const FS::FileSystemManager*                   m_DirectoryFiles = nullptr;
         std::optional<std::filesystem::file_time_type> m_DirectoryWriteTime;

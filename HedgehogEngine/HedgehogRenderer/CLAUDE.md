@@ -39,8 +39,8 @@ inserts UAV-to-UAV barriers itself: between two passes using a buffer as UAV, an
 buffer whose initial state is `UnorderedAccess` (so a frame's compute waits for the last frame's).
 
 - Graphs are data: `assets/Graphs/{scene,game,result}.graph` (schema v2, with `imports` of the shared phase's
-  resources), parsed strictly and hot-reloaded with last-known-good fallback (`GraphAssetLibrary`, from disk or, through
-  `RegisterMountedDirectory` and `FindOrLoad(reference, files)`, from any mount by virtual path). A camera may name
+  resources), parsed strictly and hot-reloaded with last-known-good fallback (`GraphAssetLibrary`, by virtual path through
+  the engine's `FileSystemManager`, so from any mount; an absolute-path reference from disk). A camera may name
   any `.graph` file; `GraphReference` normalizes it. `DiagnoseGraph` checks a graph without a GPU (the editor uses it).
 - Transients are pooled by descriptor hash; persistent and imported resources carry their last state across frames
   (`ImportBuffer(..., initialState)`, `GetLastFinalState`).
