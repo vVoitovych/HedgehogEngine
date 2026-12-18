@@ -1,5 +1,7 @@
 #include "FbxScene.hpp"
 
+#include "ModelFile.hpp"
+
 #include "Logger/api/Logger.hpp"
 
 #include <cstddef>
@@ -18,9 +20,7 @@ namespace ContentLoader
 
     FbxScene LoadFbxScene(const std::string& path, const FS::FileSystemManager& fileSystem, FbxImages images)
     {
-        // IsFile first, so a missing file is reported once, here, by its virtual path.
-        const std::optional<std::vector<std::byte>> bytes =
-            fileSystem.IsFile(path) ? fileSystem.ReadFile(path) : std::nullopt;
+        const std::optional<std::vector<std::byte>> bytes = ReadModelFile(fileSystem, path);
         if (!bytes)
         {
             LOGERROR("Failed to read FBX [", path, "]");

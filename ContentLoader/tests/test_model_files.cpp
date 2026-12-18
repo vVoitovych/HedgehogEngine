@@ -147,3 +147,50 @@ TEST_CASE("Model files - a missing model of each format fails with one error nam
         CHECK(errors[0].find(path) != std::string::npos);
     }
 }
+
+TEST_CASE("Model files - a .gltf's external image is read through the mount")
+{
+    Models       models;
+    TriangleGltf triangle;
+    // A 2x1 binary PPM, which tinygltf's image decoder (stb_image) reads.
+    std::string ppm = "P6\n2 1\n255\n";
+    for (const unsigned char byte : { 255, 0, 0, 0, 0, 255 })
+    {
+        ppm.push_back(static_cast<char>(byte));
+    }
+    triangle.Rest += ",\"images\":[{\"uri\":\"../Textures/red%20blue.ppm\"}],\"textures\":[{\"source\":0}],"
+                     "\"materials\":[{\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0}}}]";
+    models.Dir.WriteFile("Robot/robot.gltf", triangle.WithBuffer("robot.bin"));
+    models.Dir.WriteFile("Robot/robot.bin", triangle.Builder.Bin);
+
+    SUBCASE("present")
+    {
+        models.Dir.WriteFile("Textures/red blue.ppm", ppm);
+        LogCapture log;
+        CheckTriangle(ContentLoader::LoadMesh("models://Robot/robot.gltf", models.Files));
+        CHECK(log.Lines("[ERROR").empty());
+        const auto materials = ContentLoader::LoadMaterials("models://Robot/robot.gltf", models.Files);
+        REQUIRE(materials.has_value());
+        REQUIRE(materials->size() == 1);
+        CHECK((*materials)[0].BaseColorMap == "models://Textures/red blue.ppm");
+    }
+    SUBCASE("present but not an image: the load fails, naming the model")
+    {
+        models.Dir.WriteFile("Textures/red blue.ppm", "not an image");
+        LogCapture log;
+        CHECK_FALSE(ContentLoader::LoadMesh("models://Robot/robot.gltf", models.Files).has_value());
+        const auto errors = log.Lines("[ERROR");
+        REQUIRE(errors.size() == 1);
+        CHECK(errors[0].find("models://Robot/robot.gltf") != std::string::npos);
+    }
+}
+
+TEST_CASE("Model files - a URI climbing past the mount's root stays in the mount")
+{
+    Models             models;
+    const TriangleGltf triangle;
+    models.Dir.WriteFile("robot.gltf", triangle.WithBuffer("../../robot.bin"));
+    models.Dir.WriteFile("robot.bin", triangle.Builder.Bin);
+    // "../../" from models://robot.gltf folds to models://robot.bin: no URI reaches outside its mount.
+    CheckTriangle(ContentLoader::LoadMesh("models://robot.gltf", models.Files));
+}

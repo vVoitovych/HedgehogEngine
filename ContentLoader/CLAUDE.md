@@ -5,7 +5,8 @@ Turns files into plain data: meshes (OBJ, glTF, GLB, FBX), textures (stb_image),
 structs (`api/Loaded*.hpp`) so header-only users (HedgehogUI, HedgehogAnimation) need no link. Every loader takes an
 `FS::FileSystemManager` and a path under `assets://` unless it names a mount, and logs once and returns nullopt on
 failure, naming the virtual path. No loader opens a disk path: every file is read through the file system
-(`IsFile`, `ReadFile`, `ReadTextFile`), so a mount that is not a disk folder needs nothing here. A glTF's external
+(`src/ModelFile`: `IsFile`, then `ReadFile` or `ReadTextFile`, nothing thrown out), so a mount that is not a disk
+folder needs nothing here. A missing external image is skipped, an unreadable one fails the load. A glTF's external
 buffers and images go through tinygltf's file callbacks in `src/GltfModel`, each URI (percent-decoded, `../`
 allowed) resolved next to the model by `ResolveNextTo`; OBJ is parsed from text without its `.mtl`.
 Only `src/` includes `ufbx.h` (boundary rule 7), so no `api/` header names a ufbx type.
