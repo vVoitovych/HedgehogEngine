@@ -32,7 +32,9 @@ The engine mounts `engine://` and `shaders://` (engine files), `project://` (`PR
   `ResolvePhysical` plus `std::filesystem::last_write_time`.
 - `OpenFile(path)` returns a `FileReader` (`api/FileReader.hpp`) for reading in pieces with `Read`, `Seek`, `Tell` and
   `GetSize`, for files too large to read whole (streamed audio). Seeking past the end fails; reading at the end gives 0.
-  One reader belongs to one thread; separate readers of a file are independent. `src/DiskFileReader` is the disk one.
+  One reader belongs to one thread; separate readers of a file are independent; opening must not race with
+  (un)registering mounts. A file that shrinks under a reader gives a read error, never a short read. `src/DiskFileReader`
+  is the disk one.
 
 ## Tests
 

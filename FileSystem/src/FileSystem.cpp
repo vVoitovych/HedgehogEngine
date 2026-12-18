@@ -104,7 +104,8 @@ namespace FS
         std::unique_ptr<DiskFileReader> reader = DiskFileReader::Open(*physPath);
         if (!reader)
         {
-            LOGERROR("[FileSystem] Failed to open '", physPath->string(), "' for reading.");
+            // The virtual path: a physical path's string() throws for characters outside the code page.
+            LOGERROR("[FileSystem] Failed to open '", virtualPath, "' for reading.");
             return nullptr;
         }
         return reader;

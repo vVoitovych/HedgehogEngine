@@ -21,7 +21,7 @@ namespace
         return content;
     }
 
-    std::string ReadExactly(FS::FileReader& reader, size_t count)
+    std::string ReadUpTo(FS::FileReader& reader, size_t count)
     {
         std::vector<std::byte> buffer(count);
         const std::optional<size_t> got = reader.Read(buffer);
@@ -46,7 +46,7 @@ TEST_CASE("FileSystem::OpenFile - reads in odd sizes rebuild the file exactly")
     std::string rebuilt;
     for (size_t step = 1;; step = step * 3 + 7)
     {
-        const std::string piece = ReadExactly(*reader, step);
+        const std::string piece = ReadUpTo(*reader, step);
         if (piece.empty())
         {
             break;
@@ -68,30 +68,30 @@ TEST_CASE("FileSystem::OpenFile - seeking back, to the end and past the end")
     std::unique_ptr<FS::FileReader> reader = fs.OpenFile("assets://a.bin");
     REQUIRE(reader);
 
-    CHECK(ReadExactly(*reader, 1000) == content.substr(0, 1000));
+    CHECK(ReadUpTo(*reader, 1000) == content.substr(0, 1000));
 
     SUBCASE("back to an earlier offset reads from there")
     {
         REQUIRE(reader->Seek(10));
         CHECK(reader->Tell() == 10);
-        CHECK(ReadExactly(*reader, 20) == content.substr(10, 20));
+        CHECK(ReadUpTo(*reader, 20) == content.substr(10, 20));
     }
     SUBCASE("to the end reads nothing")
     {
         REQUIRE(reader->Seek(content.size()));
-        CHECK(ReadExactly(*reader, 16).empty());
+        CHECK(ReadUpTo(*reader, 16).empty());
         CHECK(reader->Tell() == content.size());
     }
     SUBCASE("near the end reads what is left")
     {
         REQUIRE(reader->Seek(content.size() - 5));
-        CHECK(ReadExactly(*reader, 64) == content.substr(content.size() - 5));
+        CHECK(ReadUpTo(*reader, 64) == content.substr(content.size() - 5));
     }
     SUBCASE("past the end is refused and leaves the cursor")
     {
         CHECK_FALSE(reader->Seek(content.size() + 1));
         CHECK(reader->Tell() == 1000);
-        CHECK(ReadExactly(*reader, 8) == content.substr(1000, 8));
+        CHECK(ReadUpTo(*reader, 8) == content.substr(1000, 8));
     }
 }
 
@@ -105,7 +105,7 @@ TEST_CASE("FileSystem::OpenFile - an empty file opens with size 0 and reads noth
     std::unique_ptr<FS::FileReader> reader = fs.OpenFile("assets://empty.txt");
     REQUIRE(reader);
     CHECK(reader->GetSize() == 0);
-    CHECK(ReadExactly(*reader, 4).empty());
+    CHECK(ReadUpTo(*reader, 4).empty());
 }
 
 TEST_CASE("FileSystem::OpenFile - two readers on one file do not disturb each other")
@@ -122,9 +122,9 @@ TEST_CASE("FileSystem::OpenFile - two readers on one file do not disturb each ot
     REQUIRE(second);
 
     REQUIRE(second->Seek(40000));
-    CHECK(ReadExactly(*first, 100) == content.substr(0, 100));
-    CHECK(ReadExactly(*second, 100) == content.substr(40000, 100));
-    CHECK(ReadExactly(*first, 100) == content.substr(100, 100));
+    CHECK(ReadUpTo(*first, 100) == content.substr(0, 100));
+    CHECK(ReadUpTo(*second, 100) == content.substr(40000, 100));
+    CHECK(ReadUpTo(*first, 100) == content.substr(100, 100));
     CHECK(first->Tell() == 200);
     CHECK(second->Tell() == 40100);
 }
@@ -152,6 +152,6 @@ TEST_CASE("FileSystemManager::OpenFile - opens through the owning file system")
 
     std::unique_ptr<FS::FileReader> reader = files.OpenFile("assets://Music/loop.wav");
     REQUIRE(reader);
-    CHECK(ReadExactly(*reader, 16) == "RIFF");
+    CHECK(ReadUpTo(*reader, 16) == "RIFF");
     CHECK_FALSE(files.OpenFile("engine://Music/loop.wav"));
 }

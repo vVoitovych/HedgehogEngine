@@ -24,8 +24,11 @@ namespace FS
     private:
         DiskFileReader(std::ifstream file, uint64_t size);
 
+        static constexpr uint64_t UNKNOWN_POSITION = ~uint64_t{ 0 };
+
         std::ifstream m_File;
-        uint64_t      m_Size   = 0;
-        uint64_t      m_Cursor = 0;
+        uint64_t      m_Size      = 0;
+        uint64_t      m_Cursor    = 0;
+        uint64_t      m_StreamPos = 0; // where m_File's own position is, or UNKNOWN_POSITION
     };
 }

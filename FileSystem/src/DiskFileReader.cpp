@@ -40,19 +40,31 @@ namespace FS
             return size_t{ 0 };
         }
 
-        m_File.clear();
-        if (!m_File.seekg(static_cast<std::streamoff>(m_Cursor)))
+        // Seeking discards the stream's buffer, so it happens only when the stream is not
+        // already at the cursor: after a Seek or a failed read. Decoders read in small pieces.
+        if (m_StreamPos != m_Cursor)
         {
-            return std::nullopt;
+            m_File.clear();
+            if (!m_File.seekg(static_cast<std::streamoff>(m_Cursor)))
+            {
+                m_StreamPos = UNKNOWN_POSITION;
+                return std::nullopt;
+            }
+            m_StreamPos = m_Cursor;
         }
+
         m_File.read(reinterpret_cast<char*>(buffer.data()), static_cast<std::streamsize>(wanted));
         const std::streamsize got = m_File.gcount();
-        if (got <= 0)
+        // Short of what the size fixed at open promises: the file shrank or the read failed.
+        // An error rather than a short read, so a caller never takes it for the end.
+        if (got != static_cast<std::streamsize>(wanted))
         {
+            m_StreamPos = UNKNOWN_POSITION;
             return std::nullopt;
         }
-        m_Cursor += static_cast<uint64_t>(got);
-        return static_cast<size_t>(got);
+        m_Cursor += wanted;
+        m_StreamPos = m_Cursor;
+        return wanted;
     }
 
     bool DiskFileReader::Seek(uint64_t offset)
