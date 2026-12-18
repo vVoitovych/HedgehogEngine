@@ -21,13 +21,6 @@ namespace HedgehogEngine
 {
     namespace
     {
-        // nullopt for a missing file, and on a mount that keeps no write times: equal nullopts are no change.
-        std::optional<std::filesystem::file_time_type> WriteTimeOf(const FS::FileSystemManager& files,
-                                                                   const std::string&           virtualPath)
-        {
-            return files.GetWriteTime(virtualPath);
-        }
-
         float StateSpeed(const HedgehogAnimation::AnimatorController& controller,
                          const HedgehogAnimation::StateMachineInstance& machine)
         {
@@ -104,7 +97,7 @@ namespace HedgehogEngine
     void AnimationSystem::LoadController(ControllerSlot& slot)
     {
         const std::string path = FS::ToAssetVirtualPath(slot.Key);
-        slot.WriteTime         = WriteTimeOf(*m_Files, path);
+        slot.WriteTime         = m_Files->GetWriteTime(path);
         slot.Controller.reset();
         ++slot.Version;
 
@@ -138,7 +131,7 @@ namespace HedgehogEngine
         m_LastControllerPoll = now;
         for (ControllerSlot& slot : m_Controllers)
         {
-            if (WriteTimeOf(*m_Files, FS::ToAssetVirtualPath(slot.Key)) == slot.WriteTime)
+            if (m_Files->GetWriteTime(FS::ToAssetVirtualPath(slot.Key)) == slot.WriteTime)
                 continue;
             LoadController(slot);
             LOGINFO("[Animation] Reloaded " + FS::ToAssetVirtualPath(slot.Key) + ".");
