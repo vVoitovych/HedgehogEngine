@@ -8,7 +8,8 @@ project "RenderGraphTest"
     -- its own — only RHI's header-only enums/structs (RHI::Format, IRHIDevice/IRHITexture as
     -- pure interfaces — a device is never instantiated here), Logger and Profiler. Compiling its sources
     -- directly, rather than linking the full HedgehogRenderer static lib, keeps this test
-    -- genuinely headless: no Vulkan SDK, no GLFW, no ImGui, and only two DLLs to load. The graph
+    -- genuinely headless: no Vulkan SDK, no GLFW, no ImGui, and only a few DLLs to load (FileSystem
+    -- for the graph library's mounted files). The graph
     -- asset parser adds yaml-cpp, a static lib, so that stays true.
     files
     {
@@ -56,7 +57,7 @@ project "RenderGraphTest"
 
     -- HedgehogMath (a DLL, built into the same output directory) for the RenderScene the
     -- view tests build views from.
-    links { "Logger", "Profiler", "yaml-cpp", "HedgehogMath" }
+    links { "Logger", "Profiler", "yaml-cpp", "HedgehogMath", "FileSystem" }
 
     targetdir (BinariesDir)
     objdir    (IntermediatesDir)
