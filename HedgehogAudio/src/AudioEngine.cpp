@@ -1,6 +1,7 @@
 #include "HedgehogAudio/api/AudioEngine.hpp"
 
 #include "AudioClipCache.hpp"
+#include "AudioFileSystem.hpp"
 
 #include "FileSystem/api/FileSystemManager.hpp"
 
@@ -50,6 +51,7 @@ namespace HA
 
     AudioEngine::AudioEngine()
         : m_Clips(std::make_unique<AudioClipCache>())
+        , m_StreamFiles(std::make_unique<AudioFileSystem>())
     {
     }
 
@@ -67,6 +69,7 @@ namespace HA
         ma_engine_config config = ma_engine_config_init();
         config.channels         = desc.Channels;
         config.sampleRate       = desc.SampleRate;
+        config.pResourceManagerVFS = m_StreamFiles->GetVfs();
 
         ma_result result = MA_SUCCESS;
         if (!desc.Backends.empty())
@@ -116,6 +119,7 @@ namespace HA
         config.noDevice         = MA_TRUE;
         config.channels         = desc.Channels != 0 ? desc.Channels : FALLBACK_CHANNELS;
         config.sampleRate       = desc.SampleRate != 0 ? desc.SampleRate : FALLBACK_SAMPLE_RATE;
+        config.pResourceManagerVFS = m_StreamFiles->GetVfs();
 
         m_Engine                = std::make_unique<ma_engine>();
         const ma_result result  = ma_engine_init(&config, m_Engine.get());
@@ -167,6 +171,8 @@ namespace HA
             ma_engine_uninit(m_Engine.get());
             m_Engine.reset();
         }
+        // Uninitializing the sounds and the engine closed every stream's reader; none may outlive them.
+        m_StreamFiles->CloseAll();
         if (m_Context)
         {
             ma_context_uninit(m_Context.get());
@@ -298,14 +304,16 @@ namespace HA
     {
         if (!m_Engine)
             return {};
-        const std::optional<std::filesystem::path> path = files.ResolvePhysical(virtualPath);
-        std::error_code                            error;
-        if (!path || !std::filesystem::is_regular_file(*path, error))
+        if (!files.Exists(virtualPath) || files.ListDirectory(virtualPath))
         {
             if (m_StreamFailures.insert(virtualPath).second)
+            {
                 LOGERROR("[Audio] " + virtualPath + " cannot be streamed: there is no such file.");
+            }
             return {};
         }
+        // The resource manager opens the file through m_StreamFiles, by virtual path, before this returns.
+        m_StreamFiles->Register(virtualPath, files);
 
         const uint32_t  index = AcquireSlot();
         SoundSlot&      slot  = *m_Slots[index];
@@ -314,13 +322,16 @@ namespace HA
         const ma_uint32 flags = MA_SOUND_FLAG_STREAM |
                                 (params.Spatial ? 0u : static_cast<ma_uint32>(MA_SOUND_FLAG_NO_SPATIALIZATION)) |
                                 (params.Loop ? static_cast<ma_uint32>(MA_SOUND_FLAG_LOOPING) : 0u);
-        const ma_result result = ma_sound_init_from_file_w(m_Engine.get(), path->wstring().c_str(), flags,
-                                                           GetBusGroup(params.Bus), nullptr, &slot.Sound);
+        const ma_result result = ma_sound_init_from_file(m_Engine.get(), virtualPath.c_str(), flags,
+                                                         GetBusGroup(params.Bus), nullptr, &slot.Sound);
+        m_StreamFiles->Unregister(virtualPath);
         if (result != MA_SUCCESS)
         {
             if (m_StreamFailures.insert(virtualPath).second)
+            {
                 LOGERROR("[Audio] " + virtualPath + " cannot be streamed: " +
                          std::string(ma_result_description(result)) + ".");
+            }
             m_FreeSlots.push_back(index);
             return {};
         }

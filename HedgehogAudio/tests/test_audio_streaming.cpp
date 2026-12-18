@@ -6,6 +6,9 @@
 
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <system_error>
 #include <string>
 #include <vector>
 
@@ -96,7 +99,7 @@ TEST_CASE("Audio streaming - a looping stream plays past its end; Stop makes its
     CHECK(world.Engine.GetActiveSoundCount() == 0);
 }
 
-TEST_CASE("Audio streaming - a missing file logs once and gives an invalid handle")
+TEST_CASE("Audio streaming - a missing file, a broken one or a folder logs once and gives an invalid handle")
 {
     AudioWorld world;
     LogCapture log;
@@ -106,8 +109,46 @@ TEST_CASE("Audio streaming - a missing file logs once and gives an invalid handl
 
     CHECK_FALSE(world.Engine.PlayStream("assets://Audio/broken.wav", world.Files, {}).IsValid());
     CHECK(log.Lines("[Audio] assets://Audio/broken.wav cannot be streamed").size() == 1);
+
+    world.Dir.WriteFile("Audio/Folder/inside.wav", "x");
+    CHECK_FALSE(world.Engine.PlayStream("assets://Audio/Folder", world.Files, {}).IsValid());
+    CHECK_FALSE(world.Engine.PlayStream("assets://Audio/Folder", world.Files, {}).IsValid());
+    CHECK(log.Lines("assets://Audio/Folder").size() == 1);
     CHECK(world.Engine.GetActiveSoundCount() == 0);
 
     HA::AudioEngine stopped;
     CHECK_FALSE(stopped.PlayStream("assets://Audio/beep.wav", world.Files, {}).IsValid());
+}
+
+TEST_CASE("Audio streaming - a stream plays from any mount, by its virtual path")
+{
+    AudioWorld world;
+    TempDir    musicDir;
+    musicDir.WriteFile("theme.wav", MakeWav(MUSIC_FRAMES));
+    auto music = std::make_unique<FS::FileSystem>();
+    music->RegisterPath("music://", musicDir.Path());
+    REQUIRE(world.Files.Register(std::move(music)));
+
+    const HA::SoundHandle stream = world.Engine.PlayStream("music://theme.wav", world.Files, {});
+    REQUIRE(stream.IsValid());
+    const std::vector<float> streamed = Record(world.Engine, RATE);
+    CHECK(Loudness(streamed, 0, RATE) > 1000.0);
+}
+
+TEST_CASE("Audio streaming - Shutdown with a stream playing closes its file")
+{
+    AudioWorld world;
+    world.Dir.WriteFile("Audio/music.wav", MakeWav(MUSIC_FRAMES));
+    const std::filesystem::path file = world.Dir.Path() / "Audio" / "music.wav";
+
+    HA::PlayParams looping;
+    looping.Loop = true;
+    REQUIRE(world.Engine.PlayStream(MUSIC, world.Files, looping).IsValid());
+    (void)Record(world.Engine, CHUNK_FRAMES);
+    std::error_code error;
+    REQUIRE_FALSE(std::filesystem::remove(file, error)); // open: Windows refuses to delete it
+
+    world.Engine.Shutdown();
+    CHECK(std::filesystem::remove(file, error));
+    CHECK_FALSE(error);
 }
