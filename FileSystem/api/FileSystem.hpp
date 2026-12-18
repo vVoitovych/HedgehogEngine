@@ -63,11 +63,11 @@ namespace FS
         FILE_SYSTEM_API bool Exists(const std::string& virtualPath) const;
 
         // True if virtualPath names a regular file (not a folder). False for a missing path or
-        // an unrecognised alias; never logs.
+        // an unrecognised alias or a name that is not text of the code page; never logs or throws.
         [[nodiscard]] FILE_SYSTEM_API bool IsFile(const std::string& virtualPath) const;
 
         // When the file or folder at virtualPath last changed, for hot reload. nullopt for a
-        // missing path, an unrecognised alias, or a mount that has no write times; never logs.
+        // missing path, an unrecognised alias, or a mount that has no write times; never logs or throws.
         [[nodiscard]] FILE_SYSTEM_API std::optional<std::filesystem::file_time_type>
             GetWriteTime(const std::string& virtualPath) const;
 

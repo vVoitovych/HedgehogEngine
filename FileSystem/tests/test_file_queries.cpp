@@ -80,3 +80,24 @@ TEST_CASE("FileSystemManager::IsFile and GetWriteTime - answer through the ownin
     CHECK_FALSE(files.GetWriteTime("assets://Models/b.obj").has_value());
     CHECK_FALSE(files.GetWriteTime("engine://Models/a.obj").has_value());
 }
+
+TEST_CASE("FileSystem::IsFile and GetWriteTime - a name outside the code page neither throws nor is found")
+{
+    TempDir        tmp;
+    FS::FileSystem fs;
+    REQUIRE(fs.RegisterPath("assets://", tmp.Path()));
+
+    // UTF-8 the system code page may not hold (Cyrillic), and bytes that are no text in any (a lone
+    // continuation byte, and 0xFF): building their disk path may throw, which must not escape.
+    for (const std::string& name : { std::string("assets://\xD0\xB4\xD0\xB5\xD1\x80\xD0\xB5\xD0\xB2\xD0\xBE.png"),
+                                     std::string("assets://\x80\xFF.png") })
+    {
+        CAPTURE(name);
+        bool isFile = true;
+        CHECK_NOTHROW(isFile = fs.IsFile(name));
+        CHECK_FALSE(isFile);
+        std::optional<std::filesystem::file_time_type> writeTime;
+        CHECK_NOTHROW(writeTime = fs.GetWriteTime(name));
+        CHECK_FALSE(writeTime.has_value());
+    }
+}
