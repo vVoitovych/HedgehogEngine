@@ -584,6 +584,7 @@ TEST_CASE("A virtual graph path is read through the file system; another file or
         CHECK(std::string(library.GetLastError(missing)).find("does not exist") != std::string::npos);
     }
 }
+
 TEST_CASE("A missing graph file is reported, not registered, and picked up once it exists")
 {
     const PassBuilderRegistry registry = MakeEngineRegistry();
