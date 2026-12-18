@@ -7,7 +7,7 @@ project "FileSystem"
 
    includedirs { ".", ".." }
 
-   links { "Logger" }
+   links { "Logger", "bcrypt" }
 
    targetdir (BinariesDir)
    objdir    (IntermediatesDir)
