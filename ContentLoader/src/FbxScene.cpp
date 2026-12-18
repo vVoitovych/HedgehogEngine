@@ -1,8 +1,11 @@
 #include "FbxScene.hpp"
 
+#include "ModelFile.hpp"
+
 #include "Logger/api/Logger.hpp"
 
-#include <fstream>
+#include <cstddef>
+#include <optional>
 #include <vector>
 
 namespace ContentLoader
@@ -15,13 +18,10 @@ namespace ContentLoader
         constexpr size_t MEMORY_ALLOWANCE_PER_BYTE = 100;
     }
 
-    FbxScene LoadFbxScene(const std::string& path, FbxImages images)
+    FbxScene LoadFbxScene(const std::string& path, const FS::FileSystemManager& fileSystem, FbxImages images)
     {
-        std::ifstream        file(path, std::ios::binary | std::ios::ate);
-        const std::streamoff size = file ? static_cast<std::streamoff>(file.tellg()) : -1;
-        std::vector<char>    bytes(size > 0 ? static_cast<size_t>(size) : 0);
-        file.seekg(0);
-        if (size < 0 || !file.read(bytes.data(), size))
+        const std::optional<std::vector<std::byte>> bytes = ReadModelFile(fileSystem, path);
+        if (!bytes)
         {
             LOGERROR("Failed to read FBX [", path, "]");
             return nullptr;
@@ -35,7 +35,7 @@ namespace ContentLoader
         // Animation is read even for a mesh: whether a bone's scale moves decides if ufbx splits it in two (see
         // FbxSkin), and the mesh and its clips must have the same joints.
 
-        const size_t memoryLimit              = MEMORY_ALLOWANCE + bytes.size() * MEMORY_ALLOWANCE_PER_BYTE;
+        const size_t memoryLimit              = MEMORY_ALLOWANCE + bytes->size() * MEMORY_ALLOWANCE_PER_BYTE;
         options.temp_allocator.memory_limit   = memoryLimit;
         options.result_allocator.memory_limit = memoryLimit;
 
@@ -54,7 +54,7 @@ namespace ContentLoader
         options.use_blender_pbr_material = true;
 
         ufbx_error error{};
-        FbxScene   scene(ufbx_load_memory(bytes.data(), bytes.size(), &options, &error));
+        FbxScene   scene(ufbx_load_memory(bytes->data(), bytes->size(), &options, &error));
         if (!scene)
         {
             const std::string description(error.description.data, error.description.length);

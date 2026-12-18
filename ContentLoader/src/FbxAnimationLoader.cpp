@@ -258,9 +258,10 @@ namespace ContentLoader
         }
     }
 
-    std::optional<std::vector<LoadedAnimationClip>> LoadFbxAnimations(const std::string& path)
+    std::optional<std::vector<LoadedAnimationClip>> LoadFbxAnimations(const std::string& path,
+                                                                      const FS::FileSystemManager& fileSystem)
     {
-        const FbxScene scene = LoadFbxScene(path);
+        const FbxScene scene = LoadFbxScene(path, fileSystem);
         if (!scene)
         {
             return std::nullopt;

@@ -1,4 +1,5 @@
 #include "ObjLoader.hpp"
+#include "ModelFile.hpp"
 #include "api/Tangents.hpp"
 #include "Logger/api/Logger.hpp"
 
@@ -6,6 +7,7 @@
 #include "ThirdParty/TinyObjectLoader/tiny_obj_loader.h"
 
 #include <cmath>
+#include <sstream>
 #include <unordered_map>
 
 namespace ContentLoader
@@ -52,14 +54,23 @@ namespace ContentLoader
         }
     }
 
-    std::optional<LoadedMesh> LoadObj(const std::string& path)
+    std::optional<LoadedMesh> LoadObj(const std::string& path, const FS::FileSystemManager& fileSystem)
     {
+        const std::optional<std::string> text = ReadModelText(fileSystem, path);
+        if (!text)
+        {
+            LOGERROR("Failed to read OBJ [", path, "]");
+            return std::nullopt;
+        }
+        std::istringstream stream(*text);
+
         tinyobj::attrib_t attrib;
         std::vector<tinyobj::shape_t> shapes;
         std::vector<tinyobj::material_t> materials;
         std::string warn, err;
 
-        if (!tinyobj::LoadObj(&attrib, &shapes, &materials, &warn, &err, path.c_str()))
+        // No material reader: an OBJ's mesh keeps no material (MaterialIndex -1), so its .mtl is not read.
+        if (!tinyobj::LoadObj(&attrib, &shapes, &materials, &warn, &err, &stream))
         {
             LOGERROR("Failed to load OBJ [", path, "]: ", warn, err);
             return std::nullopt;
