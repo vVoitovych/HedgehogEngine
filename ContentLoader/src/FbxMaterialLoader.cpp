@@ -105,7 +105,7 @@ namespace ContentLoader
                      Candidates(ToEnginePath(image->relative_filename), ToEnginePath(image->absolute_filename)))
                 {
                     std::string path = ResolveNextTo(m_VirtualPath, candidate);
-                    if (IsFile(path, m_FileSystem))
+                    if (m_FileSystem.IsFile(path))
                     {
                         return path;
                     }
@@ -303,10 +303,10 @@ namespace ContentLoader
         }
     }
 
-    std::optional<std::vector<LoadedMaterial>> ReadFbxMaterials(const std::string& virtualPath, const std::string& path,
+    std::optional<std::vector<LoadedMaterial>> ReadFbxMaterials(const std::string& virtualPath,
                                                                 const FS::FileSystemManager& fileSystem)
     {
-        const FbxScene scene = LoadFbxScene(path);
+        const FbxScene scene = LoadFbxScene(virtualPath, fileSystem);
         if (!scene)
         {
             return std::nullopt;

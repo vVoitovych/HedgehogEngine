@@ -1,5 +1,7 @@
 #include "GltfModel.hpp"
 
+#include "MaterialPath.hpp"
+
 #include "Logger/api/Logger.hpp"
 
 #define TINYGLTF_IMPLEMENTATION
@@ -9,7 +11,11 @@
 #include <algorithm>
 #include <cctype>
 #include <cstring>
+#include <cstddef>
 #include <filesystem>
+#include <limits>
+#include <optional>
+#include <vector>
 
 namespace ContentLoader
 {
@@ -42,19 +48,127 @@ namespace ContentLoader
             }
             return nodes;
         }
+
+        // What tinygltf's file callbacks read through: every external file (a .bin, an image) is
+        // named by its URI, already percent-decoded by tinygltf, and resolved next to the model.
+        // GetFileSizeInBytes reads the file, which ReadWholeFile then takes instead of reading again.
+        struct GltfFiles
+        {
+            const FS::FileSystemManager* FileSystem = nullptr;
+            std::string                  ModelPath;
+            std::string                  LastPath;
+            std::vector<std::byte>       LastBytes;
+
+            std::string Resolve(const std::string& uri) const { return ResolveNextTo(ModelPath, uri); }
+
+            const std::vector<std::byte>* Read(const std::string& uri)
+            {
+                const std::string path = Resolve(uri);
+                if (path != LastPath)
+                {
+                    std::optional<std::vector<std::byte>> bytes =
+                        FileSystem->IsFile(path) ? FileSystem->ReadFile(path) : std::nullopt;
+                    if (!bytes)
+                    {
+                        return nullptr;
+                    }
+                    LastPath  = path;
+                    LastBytes = std::move(*bytes);
+                }
+                return &LastBytes;
+            }
+        };
+
+        tinygltf::FsCallbacks MakeFsCallbacks(GltfFiles& files)
+        {
+            tinygltf::FsCallbacks callbacks{};
+            callbacks.user_data  = &files;
+            callbacks.FileExists = [](const std::string& uri, void* data)
+            {
+                const auto& files = *static_cast<GltfFiles*>(data);
+                return files.FileSystem->IsFile(files.Resolve(uri));
+            };
+            // A URI is already as expanded as it gets: there is no home folder or environment in a virtual path.
+            callbacks.ExpandFilePath = [](const std::string& uri, void*) { return uri; };
+            callbacks.ReadWholeFile  = [](std::vector<unsigned char>* out, std::string* err, const std::string& uri,
+                                         void* data)
+            {
+                const std::vector<std::byte>* bytes = static_cast<GltfFiles*>(data)->Read(uri);
+                if (bytes == nullptr)
+                {
+                    if (err != nullptr)
+                    {
+                        *err += "cannot read '" + uri + "'";
+                    }
+                    return false;
+                }
+                const auto* begin = reinterpret_cast<const unsigned char*>(bytes->data());
+                out->assign(begin, begin + bytes->size());
+                return true;
+            };
+            callbacks.WriteWholeFile = [](std::string* err, const std::string&, const std::vector<unsigned char>&, void*)
+            {
+                if (err != nullptr)
+                {
+                    *err += "glTF files are only read";
+                }
+                return false;
+            };
+            callbacks.GetFileSizeInBytes = [](size_t* size, std::string* err, const std::string& uri, void* data)
+            {
+                const std::vector<std::byte>* bytes = static_cast<GltfFiles*>(data)->Read(uri);
+                if (bytes == nullptr)
+                {
+                    if (err != nullptr)
+                    {
+                        *err += "cannot read '" + uri + "'";
+                    }
+                    return false;
+                }
+                *size = bytes->size();
+                return true;
+            };
+            return callbacks;
+        }
     }
 
-    bool LoadGltfModel(const std::string& path, tinygltf::Model& model, bool decodeImages)
+    bool LoadGltfModel(const std::string& path, const FS::FileSystemManager& fileSystem, tinygltf::Model& model,
+                       bool decodeImages)
     {
+        // IsFile first, so a missing file is reported once, here, by its virtual path.
+        const std::optional<std::vector<std::byte>> bytes =
+            fileSystem.IsFile(path) ? fileSystem.ReadFile(path) : std::nullopt;
+        if (!bytes)
+        {
+            LOGERROR("Failed to read GLTF [", path, "]");
+            return false;
+        }
+        if (bytes->size() > std::numeric_limits<unsigned int>::max())
+        {
+            LOGERROR("Failed to load GLTF [", path, "]: the file is too large");
+            return false;
+        }
+
+        GltfFiles          files{ &fileSystem, path, {}, {} };
         tinygltf::TinyGLTF loader;
         std::string        err, warn;
+        if (!loader.SetFsCallbacks(MakeFsCallbacks(files), &err))
+        {
+            LOGERROR("Failed to load GLTF [", path, "]: ", err);
+            return false;
+        }
         if (!decodeImages)
             loader.SetImageLoader([](tinygltf::Image*, const int, std::string*, std::string*, int, int, const unsigned char*,
                                      int, void*) { return true; },
                                   nullptr);
 
-        const bool success = HasExtension(path, ".glb") ? loader.LoadBinaryFromFile(&model, &err, &warn, path)
-                                                        : loader.LoadASCIIFromFile(&model, &err, &warn, path);
+        // An empty base folder: the callbacks get each URI as written and resolve it next to the model.
+        const auto*        data   = reinterpret_cast<const unsigned char*>(bytes->data());
+        const auto         length = static_cast<unsigned int>(bytes->size());
+        const bool success = HasExtension(path, ".glb")
+                                 ? loader.LoadBinaryFromMemory(&model, &err, &warn, data, length, "")
+                                 : loader.LoadASCIIFromString(&model, &err, &warn, reinterpret_cast<const char*>(data),
+                                                              length, "");
         if (!success)
             LOGERROR("Failed to load GLTF [", path, "]: ", err, " ", warn);
         return success;
