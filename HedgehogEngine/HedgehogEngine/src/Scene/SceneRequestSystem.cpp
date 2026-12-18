@@ -209,18 +209,11 @@ namespace HedgehogEngine
             return false;
         }
 
-        const std::optional<std::filesystem::path> physical = m_FileSystem.ResolvePhysical(pending.Path);
-        if (!physical)
-        {
-            LOGERROR("[Scene] " + pending.Path + " cannot be resolved to a file; it is not loaded.");
-            return false;
-        }
-
         // Loading clears the world before it reads the document, so one that does not load would
         // leave the game empty: keep the running scene to put back.
         const SceneSnapshot running = m_Scenes.CaptureSnapshot();
         const bool loaded = document ? m_Scenes.LoadSceneFromDocument(*document, pending.Path)
-                                     : m_Scenes.LoadScene(physical->string());
+                                     : m_Scenes.LoadScene(pending.Path);
         if (!loaded)
         {
             if (m_Scenes.RestoreSnapshot(running))
