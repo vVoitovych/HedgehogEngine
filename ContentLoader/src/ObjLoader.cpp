@@ -1,4 +1,5 @@
 #include "ObjLoader.hpp"
+#include "ModelFile.hpp"
 #include "api/Tangents.hpp"
 #include "Logger/api/Logger.hpp"
 
@@ -55,8 +56,7 @@ namespace ContentLoader
 
     std::optional<LoadedMesh> LoadObj(const std::string& path, const FS::FileSystemManager& fileSystem)
     {
-        // IsFile first, so a missing file is reported once, here, by its virtual path.
-        const std::optional<std::string> text = fileSystem.IsFile(path) ? fileSystem.ReadTextFile(path) : std::nullopt;
+        const std::optional<std::string> text = ReadModelText(fileSystem, path);
         if (!text)
         {
             LOGERROR("Failed to read OBJ [", path, "]");

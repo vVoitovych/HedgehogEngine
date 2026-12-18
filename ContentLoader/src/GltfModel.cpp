@@ -1,6 +1,7 @@
 #include "GltfModel.hpp"
 
 #include "MaterialPath.hpp"
+#include "ModelFile.hpp"
 
 #include "Logger/api/Logger.hpp"
 
@@ -51,59 +52,82 @@ namespace ContentLoader
 
         // What tinygltf's file callbacks read through: every external file (a .bin, an image) is
         // named by its URI, already percent-decoded by tinygltf, and resolved next to the model.
-        // GetFileSizeInBytes reads the file, which ReadWholeFile then takes instead of reading again.
-        struct GltfFiles
+        // tinygltf asks a file's size before reading it; the bytes read for the size are handed to
+        // the read that follows and released then, not kept for the rest of the parse.
+        class GltfFiles
         {
-            const FS::FileSystemManager* FileSystem = nullptr;
-            std::string                  ModelPath;
-            std::string                  LastPath;
-            std::vector<std::byte>       LastBytes;
+        public:
+            GltfFiles(const FS::FileSystemManager& fileSystem, std::string modelPath)
+                : m_FileSystem(fileSystem)
+                , m_ModelPath(std::move(modelPath))
+            {
+            }
 
-            std::string Resolve(const std::string& uri) const { return ResolveNextTo(ModelPath, uri); }
+            std::string Resolve(const std::string& uri) const { return ResolveNextTo(m_ModelPath, uri); }
 
-            const std::vector<std::byte>* Read(const std::string& uri)
+            bool IsFile(const std::string& uri) const { return m_FileSystem.IsFile(Resolve(uri)); }
+
+            std::optional<size_t> Size(const std::string& uri)
             {
                 const std::string path = Resolve(uri);
-                if (path != LastPath)
+                if (path != m_PendingPath)
                 {
-                    std::optional<std::vector<std::byte>> bytes =
-                        FileSystem->IsFile(path) ? FileSystem->ReadFile(path) : std::nullopt;
+                    std::optional<std::vector<std::byte>> bytes = ReadModelFile(m_FileSystem, path);
                     if (!bytes)
                     {
-                        return nullptr;
+                        return std::nullopt;
                     }
-                    LastPath  = path;
-                    LastBytes = std::move(*bytes);
+                    m_PendingPath  = path;
+                    m_PendingBytes = std::move(*bytes);
                 }
-                return &LastBytes;
+                return m_PendingBytes.size();
             }
+
+            bool Take(const std::string& uri, std::vector<unsigned char>& out)
+            {
+                if (!Size(uri))
+                {
+                    return false;
+                }
+                const auto* begin = reinterpret_cast<const unsigned char*>(m_PendingBytes.data());
+                out.assign(begin, begin + m_PendingBytes.size());
+                m_PendingPath.clear();
+                std::vector<std::byte>().swap(m_PendingBytes);
+                return true;
+            }
+
+        private:
+            const FS::FileSystemManager& m_FileSystem;
+            std::string                  m_ModelPath;
+            std::string                  m_PendingPath;
+            std::vector<std::byte>       m_PendingBytes;
         };
+
+        void CannotRead(std::string* err, const GltfFiles& files, const std::string& uri)
+        {
+            if (err != nullptr)
+            {
+                *err += "cannot read '" + files.Resolve(uri) + "'";
+            }
+        }
 
         tinygltf::FsCallbacks MakeFsCallbacks(GltfFiles& files)
         {
             tinygltf::FsCallbacks callbacks{};
             callbacks.user_data  = &files;
             callbacks.FileExists = [](const std::string& uri, void* data)
-            {
-                const auto& files = *static_cast<GltfFiles*>(data);
-                return files.FileSystem->IsFile(files.Resolve(uri));
-            };
+            { return static_cast<const GltfFiles*>(data)->IsFile(uri); };
             // A URI is already as expanded as it gets: there is no home folder or environment in a virtual path.
             callbacks.ExpandFilePath = [](const std::string& uri, void*) { return uri; };
             callbacks.ReadWholeFile  = [](std::vector<unsigned char>* out, std::string* err, const std::string& uri,
                                          void* data)
             {
-                const std::vector<std::byte>* bytes = static_cast<GltfFiles*>(data)->Read(uri);
-                if (bytes == nullptr)
+                auto& files = *static_cast<GltfFiles*>(data);
+                if (!files.Take(uri, *out))
                 {
-                    if (err != nullptr)
-                    {
-                        *err += "cannot read '" + uri + "'";
-                    }
+                    CannotRead(err, files, uri);
                     return false;
                 }
-                const auto* begin = reinterpret_cast<const unsigned char*>(bytes->data());
-                out->assign(begin, begin + bytes->size());
                 return true;
             };
             callbacks.WriteWholeFile = [](std::string* err, const std::string&, const std::vector<unsigned char>&, void*)
@@ -116,16 +140,14 @@ namespace ContentLoader
             };
             callbacks.GetFileSizeInBytes = [](size_t* size, std::string* err, const std::string& uri, void* data)
             {
-                const std::vector<std::byte>* bytes = static_cast<GltfFiles*>(data)->Read(uri);
-                if (bytes == nullptr)
+                auto&                       files = *static_cast<GltfFiles*>(data);
+                const std::optional<size_t> found = files.Size(uri);
+                if (!found)
                 {
-                    if (err != nullptr)
-                    {
-                        *err += "cannot read '" + uri + "'";
-                    }
+                    CannotRead(err, files, uri);
                     return false;
                 }
-                *size = bytes->size();
+                *size = *found;
                 return true;
             };
             return callbacks;
@@ -135,9 +157,7 @@ namespace ContentLoader
     bool LoadGltfModel(const std::string& path, const FS::FileSystemManager& fileSystem, tinygltf::Model& model,
                        bool decodeImages)
     {
-        // IsFile first, so a missing file is reported once, here, by its virtual path.
-        const std::optional<std::vector<std::byte>> bytes =
-            fileSystem.IsFile(path) ? fileSystem.ReadFile(path) : std::nullopt;
+        const std::optional<std::vector<std::byte>> bytes = ReadModelFile(fileSystem, path);
         if (!bytes)
         {
             LOGERROR("Failed to read GLTF [", path, "]");
@@ -149,7 +169,7 @@ namespace ContentLoader
             return false;
         }
 
-        GltfFiles          files{ &fileSystem, path, {}, {} };
+        GltfFiles          files(fileSystem, path);
         tinygltf::TinyGLTF loader;
         std::string        err, warn;
         if (!loader.SetFsCallbacks(MakeFsCallbacks(files), &err))
