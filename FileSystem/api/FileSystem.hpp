@@ -1,8 +1,10 @@
 #pragma once
 
+#include "FileReader.hpp"
 #include "FileSystemApi.hpp"
 
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -47,6 +49,10 @@ namespace FS
         // The result may contain embedded null bytes; do not pass .c_str() to C-string APIs.
         FILE_SYSTEM_API std::optional<std::string>
             ReadTextFile(const std::string& virtualPath) const;
+
+        // Opens the file at virtualPath for reading in pieces (FileReader). nullptr, logged,
+        // on an unrecognised alias or a file that cannot be opened.
+        [[nodiscard]] FILE_SYSTEM_API std::unique_ptr<FileReader> OpenFile(const std::string& virtualPath) const;
 
         // Writes binary data to virtualPath. Creates parent directories as needed.
         // Returns false and logs on unrecognised alias or write failure.

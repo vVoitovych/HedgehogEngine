@@ -3,7 +3,7 @@ project "FileSystem"
    language "C++"
    cppdialect "C++20"
 
-   files { "api/**.hpp", "src/**.cpp" }
+   files { "api/**.hpp", "src/**.hpp", "src/**.cpp" }
 
    includedirs { ".", ".." }
 
