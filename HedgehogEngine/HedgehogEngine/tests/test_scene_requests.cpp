@@ -618,3 +618,24 @@ TEST_CASE("Scene requests - of three requests between scenes and save loads, the
     CHECK(world.GameLoaded == 1);
     REQUIRE(world.Context.Stop());
 }
+
+TEST_CASE("Scene requests - a scene deleted after it was requested keeps the running scene")
+{
+    SceneWorld world;
+    REQUIRE(world.Context.Play());
+    world.Frames(2);
+
+    LogCapture log;
+    REQUIRE(world.Context.RequestSceneLoad("scenes://B.yaml"));
+    std::filesystem::remove(world.Dir.Path() / "B.yaml");
+    world.Frames(2);
+
+    CHECK(world.Loaded.empty());
+    CHECK(log.Count("[Scene] scenes://B.yaml could not be loaded; the running scene is kept.") == 1);
+    CHECK(world.Scenes.GetScenePath() == "scenes://A.yaml");
+    CHECK(world.Scenes.GetSceneName() == "A");
+    CHECK(log.Count("does not exist") == 1); // SceneManager says why, once
+    CHECK(world.Physics().GetBodyCount() == 2);
+    REQUIRE(world.Context.Stop());
+    CHECK(world.Scenes.CaptureSnapshot().Yaml == world.YamlA);
+}
