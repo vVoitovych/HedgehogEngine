@@ -51,7 +51,8 @@ namespace Renderer
         // RegisterDirectory through files: virtualDirectory is a virtual path ("engine://Content/Graphs"),
         // its files are read through files, which must outlive this library. One directory is watched at
         // a time, of either kind: this replaces an earlier RegisterDirectory, and the reverse.
-        bool RegisterMountedDirectory(const std::string& virtualDirectory, const FS::FileSystemManager& files);
+        [[nodiscard]] bool RegisterMountedDirectory(const std::string& virtualDirectory,
+                                                    const FS::FileSystemManager& files);
 
         // Registers files added to the watched directory, then reloads every watched file whose
         // write time changed since it was last read. Returns the names whose known-good asset was
@@ -81,8 +82,8 @@ namespace Renderer
         [[nodiscard]] std::string_view GetLastError(std::string_view reference) const;
 
         // The file reference was registered from: its physical path, or for one read through a
-        // FileSystemManager the file its virtual path resolves to. Empty if reference is unknown, or
-        // if its file has no physical path (one in an archive), so it cannot be written back.
+        // FileSystemManager the file its virtual path resolves to. Empty if reference is unknown, or if
+        // its file has no physical path (its mount is gone, or, once archives mount, it is in one).
         [[nodiscard]] std::filesystem::path GetFile(std::string_view reference) const;
 
         // Every registered reference, whether or not it has a known-good asset: names in sorted

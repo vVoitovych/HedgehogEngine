@@ -71,7 +71,7 @@ and `Editor.exe --game-mode` (both fail on any validation error). A frame-loop o
 `--benchmark` numbers in Release (`PERFORMANCE.md`). Shaders compile to SPIR-V in the Shaders project's pre-build step
 (`ThirdParty/glslc/CompileShaders.bat`).
 
-`RenderGraphTest` (`tests/`) compiles the graph's sources directly (not the static lib), links only HedgehogMath, FileSystem,
-Logger, Profiler and yaml-cpp, and fakes the device with `TestRHIDoubles.hpp`; `RecordingCommandList` logs every command so
-pass recording is asserted command by command. Pure helpers (uniform packing, culling, LOD selection, stream packing)
-are compiled in from `src/` and tested there too.
+`RenderGraphTest` (`tests/`) compiles the graph's sources directly (not the static lib), links only HedgehogMath,
+FileSystem, Logger, Profiler and yaml-cpp, and fakes the device with `TestRHIDoubles.hpp`; `RecordingCommandList` logs
+every command so pass recording is asserted command by command. Pure helpers (uniform packing, culling, LOD
+selection, stream packing) are compiled in from `src/` and tested there too.

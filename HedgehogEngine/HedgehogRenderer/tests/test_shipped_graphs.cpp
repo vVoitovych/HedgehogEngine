@@ -629,7 +629,7 @@ TEST_CASE("A mounted graph directory registers its .graph files under their stem
     CHECK(library.Find("a") != nullptr);
     CHECK(library.Find("broken") == nullptr);
     CHECK(std::string(library.GetLastError("broken")).find("engine://Graphs/broken.graph") != std::string::npos);
-    CHECK(library.GetFile("a") == a); // the physical file its virtual path resolves to
+    CHECK(std::filesystem::equivalent(library.GetFile("a"), a)); // the physical file its virtual path resolves to
     CHECK(library.Poll().empty());
 
     GraphAssetLibrary missing(registry);
@@ -690,7 +690,7 @@ TEST_CASE("FindOrLoad through a file system reads a virtual-path graph, and find
     const GraphAsset*           asset = library.FindOrLoad(reference, *files);
     REQUIRE(asset != nullptr);
     CHECK(library.GetLastError(reference).empty());
-    CHECK(library.GetFile(reference) == file);
+    CHECK(std::filesystem::equivalent(library.GetFile(reference), file));
     CHECK(library.FindOrLoad("assets://Graphs\\custom.graph", *files) == asset); // one entry per file
 
     dir.WriteFile("Graphs/custom.graph", SMALL_GRAPH_WITH_SHADOW);
