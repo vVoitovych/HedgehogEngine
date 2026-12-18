@@ -158,29 +158,30 @@ namespace Renderer
         if (m_Entries.contains(key) || ClassifyGraphReference(key) == GraphReferenceKind::Name)
             return Find(key);
 
-        bool exists = false;
-        if (IsVirtualGraphPath(key))
-        {
-            exists = files.IsFile(key);
-        }
-        else
-        {
-            std::error_code error;
-            exists = std::filesystem::is_regular_file(std::filesystem::path(std::string(reference)), error);
-        }
-        if (!exists)
-        {
-            m_MissingFiles[key] = "graph file '" + key + "' does not exist";
-            return nullptr;
-        }
-        m_MissingFiles.erase(key);
-
         // A failed first load is recorded for GetLastError(). An absolute path is read from disk and keeps
         // the caller's spelling, drive letter included; the key is only for lookup.
         if (IsVirtualGraphPath(key))
+        {
+            if (!files.IsFile(key))
+            {
+                m_MissingFiles[key] = "graph file '" + key + "' does not exist";
+                return nullptr;
+            }
+            m_MissingFiles.erase(key);
             (void)RegisterMounted(key, key, files);
+        }
         else
-            (void)Register(key, std::filesystem::path(std::string(reference)));
+        {
+            const std::filesystem::path file(std::string{ reference });
+            std::error_code             error;
+            if (!std::filesystem::is_regular_file(file, error))
+            {
+                m_MissingFiles[key] = "graph file '" + key + "' does not exist";
+                return nullptr;
+            }
+            m_MissingFiles.erase(key);
+            (void)Register(key, file);
+        }
         return Find(key);
     }
 
