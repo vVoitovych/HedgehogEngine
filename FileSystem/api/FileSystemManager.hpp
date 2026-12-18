@@ -38,6 +38,10 @@ namespace FS
         FILE_SYSTEM_API std::optional<std::string>
             ReadTextFile(const std::string& virtualPath) const;
 
+        // Opens the file at virtualPath through whichever FileSystem owns it, for reading in
+        // pieces. nullptr, logged, when no FileSystem owns it or it cannot be opened.
+        [[nodiscard]] FILE_SYSTEM_API std::unique_ptr<FileReader> OpenFile(const std::string& virtualPath) const;
+
         // Writes binary data through whichever FileSystem owns virtualPath.
         FILE_SYSTEM_API bool WriteFile(const std::string& virtualPath,
                                        const std::vector<std::byte>& data) const;

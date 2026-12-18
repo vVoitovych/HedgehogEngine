@@ -73,6 +73,16 @@ namespace FS
         return owner->ReadTextFile(virtualPath);
     }
 
+    std::unique_ptr<FileReader> FileSystemManager::OpenFile(const std::string& virtualPath) const
+    {
+        const FileSystem* owner = FindOwner(virtualPath);
+        if (!owner)
+        {
+            return nullptr;
+        }
+        return owner->OpenFile(virtualPath);
+    }
+
     bool FileSystemManager::WriteFile(const std::string& virtualPath,
                                        const std::vector<std::byte>& data) const
     {

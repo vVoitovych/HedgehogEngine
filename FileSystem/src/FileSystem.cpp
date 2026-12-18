@@ -1,5 +1,7 @@
 #include "FileSystem/api/FileSystem.hpp"
 
+#include "DiskFileReader.hpp"
+
 #include "Logger/api/Logger.hpp"
 
 #include <algorithm>
@@ -89,6 +91,24 @@ namespace FS
             return std::nullopt;
 
         return std::string(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+    }
+
+    std::unique_ptr<FileReader> FileSystem::OpenFile(const std::string& virtualPath) const
+    {
+        const auto physPath = Resolve(virtualPath);
+        if (!physPath)
+        {
+            LOGERROR("[FileSystem] Cannot resolve virtual path '", virtualPath, "' to open.");
+            return nullptr;
+        }
+        std::unique_ptr<DiskFileReader> reader = DiskFileReader::Open(*physPath);
+        if (!reader)
+        {
+            // The virtual path: a physical path's string() throws for characters outside the code page.
+            LOGERROR("[FileSystem] Failed to open '", virtualPath, "' for reading.");
+            return nullptr;
+        }
+        return reader;
     }
 
     bool FileSystem::WriteFile(const std::string& virtualPath,
