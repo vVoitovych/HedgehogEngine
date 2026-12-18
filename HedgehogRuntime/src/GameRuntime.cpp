@@ -190,7 +190,7 @@ namespace Runtime
         m_ScenePath = !m_Desc.ScenePath.empty()               ? m_Desc.ScenePath
                       : !project.GetStartupScene().empty() ? project.GetStartupScene()
                                                            : m_Desc.FallbackScenePath;
-        // By virtual path, so the scene loads from whatever mount holds it, an archive included.
+        // By virtual path, so the scene loads from whatever mount holds it.
         if (!engineContext.GetSceneManager().LoadScene(m_ScenePath))
             LOGWARNING("[Runtime] Could not load '", m_ScenePath, "'; playing an empty scene.");
         else
