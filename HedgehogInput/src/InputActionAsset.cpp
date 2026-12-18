@@ -8,19 +8,12 @@ namespace HInput
 {
     namespace
     {
-        // The file's write time, or nullopt when it cannot be found. FileSystem has no write-time
-        // query, so this goes through the physical path, as script hot reload does.
+        // The file's write time, or nullopt when it cannot be found or its mount keeps none (then it never
+        // counts as changed).
         std::optional<std::filesystem::file_time_type> WriteTimeOf(const std::string&           virtualPath,
                                                                    const FS::FileSystemManager& fileSystem)
         {
-            const std::optional<std::filesystem::path> physical = fileSystem.ResolvePhysical(virtualPath);
-            if (!physical)
-                return std::nullopt;
-            std::error_code error;
-            const auto      writeTime = std::filesystem::last_write_time(*physical, error);
-            if (error)
-                return std::nullopt;
-            return writeTime;
+            return fileSystem.GetWriteTime(virtualPath);
         }
     }
 

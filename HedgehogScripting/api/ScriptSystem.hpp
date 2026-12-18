@@ -194,8 +194,7 @@ namespace HedgehogScripting
             sol::table                             Defaults;
             sol::table                             Class;
             std::vector<ScriptPropertyDeclaration> Declarations; // sorted by name
-            std::filesystem::path                  PhysicalPath; // empty when it has none (no reload)
-            std::filesystem::file_time_type        WriteTime;    // of the file this was compiled from
+            std::optional<std::filesystem::file_time_type> WriteTime; // of the file compiled; nullopt: never reloads
         };
 
         // What a suspended coroutine waits for before its next resume.
