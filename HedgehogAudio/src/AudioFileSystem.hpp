@@ -33,13 +33,13 @@ namespace HA
         // The ma_vfs to hand to miniaudio; valid as long as this object.
         [[nodiscard]] ma_vfs* GetVfs();
 
-        // virtualPath is opened through files from now on. files must outlive every sound streaming it.
+        // virtualPath is opened through files until Unregister. files must outlive every sound streaming it.
         void Register(const std::string& virtualPath, const FS::FileSystemManager& files);
 
-        // Readers miniaudio has opened and not closed.
-        [[nodiscard]] size_t GetOpenCount() const;
+        // Forgets virtualPath once its sound is initialized (its file is open by then).
+        void Unregister(const std::string& virtualPath);
 
-        // Closes every reader still open; for after the engine is uninitialized.
+        // Closes every reader still open and forgets every path; for after the engine is uninitialized.
         void CloseAll();
 
     private:
