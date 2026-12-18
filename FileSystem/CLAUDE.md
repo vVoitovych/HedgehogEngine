@@ -48,6 +48,20 @@ No third-party code and none of our own: only CNG primitives. Callable from any 
 handles per call); nothing throws; unexpected CNG failures log their NTSTATUS, a wrong tag, key or signature does
 not. Temporary key buffers are wiped. FileSystemTest compiles it directly.
 
+## Package archives (`api/PackArchive.hpp`)
+
+The `.hpak` format (layout in `Docs/Assets.md`), defined once for both sides; `src/PackFormat` holds the byte layout.
+
+- `PackWriter::Add(path, source)` then `Write(target)`: entries are sorted by `MakePackKey`, so equal input gives
+  equal bytes. It writes to `<target>.tmp` and then renames over `target`, so a failure leaves the old archive as it
+  was. A bad path, two paths equal ignoring case, or an unreadable source fails with a log.
+- `PackArchive::Open(path)` returns a `shared_ptr<const PackArchive>`, or null with a log. The file is mapped
+  read-only and opened without write sharing. Every method is const and safe from any thread. `Find`, `List`, `Read`
+  and `OpenReader` log nothing, and a reader keeps its archive alive.
+- `MakePackKey`: backslashes become slashes; `.`, `..` and repeated slashes fold; ASCII letters are lowered. An empty
+  path, a rooted one, one holding `:`, or one that leaves the root has no key.
+- Windows only: the mapping uses Win32.
+
 ## Tests
 
 `FileSystemTest`. `tests/test_helpers.hpp`'s `TempDir` (RAII temp folder) is reused by most other test projects.
