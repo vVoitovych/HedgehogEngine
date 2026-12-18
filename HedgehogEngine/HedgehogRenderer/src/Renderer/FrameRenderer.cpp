@@ -57,8 +57,8 @@ namespace Renderer
         , m_Shared(m_Registry)
     {
         RegisterEnginePassTypes(m_Registry);
-        const auto directory = fileSystem.ResolvePhysical(std::string(GRAPH_DIRECTORY));
-        if (!directory || !m_Library.RegisterDirectory(*directory))
+        // Read by virtual path, so the graphs load from whatever mount holds engine://, an archive included.
+        if (!m_Library.RegisterMountedDirectory(std::string(GRAPH_DIRECTORY), fileSystem))
             LOGERROR("FrameRenderer: the graph directory '", GRAPH_DIRECTORY, "' could not be read.");
         // Every graph in the directory is registered; these are the ones the engine itself needs.
         for (const std::string_view name : HedgehogEngine::SHIPPED_GRAPHS)
@@ -679,10 +679,7 @@ namespace Renderer
 
     const GraphAsset* FrameRenderer::FindOrLoadGraph(std::string_view reference)
     {
-        return m_Library.FindOrLoad(reference, [this](std::string_view virtualPath)
-        {
-            return m_FileSystem.ResolvePhysical(std::string(virtualPath));
-        });
+        return m_Library.FindOrLoad(reference, m_FileSystem);
     }
 
     bool FrameRenderer::LoadGraph(std::string_view reference)
