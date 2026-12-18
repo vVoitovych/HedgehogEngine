@@ -21,11 +21,11 @@ namespace HedgehogEngine
 {
     namespace
     {
-        std::filesystem::file_time_type WriteTimeOf(const FS::FileSystemManager& files, const std::string& virtualPath)
+        // nullopt for a missing file, and on a mount that keeps no write times: equal nullopts are no change.
+        std::optional<std::filesystem::file_time_type> WriteTimeOf(const FS::FileSystemManager& files,
+                                                                   const std::string&           virtualPath)
         {
-            const std::optional<std::filesystem::path> physical = files.ResolvePhysical(virtualPath);
-            std::error_code                            error;
-            return physical ? std::filesystem::last_write_time(*physical, error) : std::filesystem::file_time_type{};
+            return files.GetWriteTime(virtualPath);
         }
 
         float StateSpeed(const HedgehogAnimation::AnimatorController& controller,

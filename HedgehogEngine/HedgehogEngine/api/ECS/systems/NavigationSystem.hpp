@@ -51,12 +51,13 @@ namespace HedgehogEngine
 
     private:
         void Load(const std::string& key);
-        [[nodiscard]] std::filesystem::file_time_type GetWriteTime(const std::string& key) const;
+        // nullopt for a missing file, and on a mount that keeps no write times (equal nullopts are no change).
+        [[nodiscard]] std::optional<std::filesystem::file_time_type> GetWriteTime(const std::string& key) const;
 
         const FS::FileSystemManager*          m_Files = nullptr;
         HN::NavMesh                           m_NavMesh;
         std::string                           m_Key;
-        std::filesystem::file_time_type       m_WriteTime{};
+        std::optional<std::filesystem::file_time_type> m_WriteTime;
         std::chrono::steady_clock::time_point m_LastPoll{};
     };
 }

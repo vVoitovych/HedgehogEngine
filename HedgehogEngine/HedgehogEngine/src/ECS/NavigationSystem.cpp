@@ -61,16 +61,9 @@ namespace HedgehogEngine
             ecs.GetComponent<NavMeshComponent>(entity).Loaded = entity == chosen && m_NavMesh.IsLoaded();
     }
 
-    std::filesystem::file_time_type NavigationSystem::GetWriteTime(const std::string& key) const
+    std::optional<std::filesystem::file_time_type> NavigationSystem::GetWriteTime(const std::string& key) const
     {
-        std::error_code error;
-        if (const auto physical = m_Files->ResolvePhysical(FS::ToAssetVirtualPath(key)))
-        {
-            const auto time = std::filesystem::last_write_time(*physical, error);
-            if (!error)
-                return time;
-        }
-        return std::filesystem::file_time_type::min();
+        return m_Files->GetWriteTime(FS::ToAssetVirtualPath(key));
     }
 
     void NavigationSystem::Load(const std::string& key)
