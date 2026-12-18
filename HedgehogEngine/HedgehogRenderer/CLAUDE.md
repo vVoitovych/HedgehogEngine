@@ -39,7 +39,8 @@ inserts UAV-to-UAV barriers itself: between two passes using a buffer as UAV, an
 buffer whose initial state is `UnorderedAccess` (so a frame's compute waits for the last frame's).
 
 - Graphs are data: `assets/Graphs/{scene,game,result}.graph` (schema v2, with `imports` of the shared phase's
-  resources), parsed strictly and hot-reloaded with last-known-good fallback (`GraphAssetLibrary`). A camera may name
+  resources), parsed strictly and hot-reloaded with last-known-good fallback (`GraphAssetLibrary`, from disk or, through
+  `RegisterMountedDirectory` and `FindOrLoad(reference, files)`, from any mount by virtual path). A camera may name
   any `.graph` file; `GraphReference` normalizes it. `DiagnoseGraph` checks a graph without a GPU (the editor uses it).
 - Transients are pooled by descriptor hash; persistent and imported resources carry their last state across frames
   (`ImportBuffer(..., initialState)`, `GetLastFinalState`).
@@ -70,7 +71,7 @@ and `Editor.exe --game-mode` (both fail on any validation error). A frame-loop o
 `--benchmark` numbers in Release (`PERFORMANCE.md`). Shaders compile to SPIR-V in the Shaders project's pre-build step
 (`ThirdParty/glslc/CompileShaders.bat`).
 
-`RenderGraphTest` (`tests/`) compiles the graph's sources directly (not the static lib), links only HedgehogMath,
+`RenderGraphTest` (`tests/`) compiles the graph's sources directly (not the static lib), links only HedgehogMath, FileSystem,
 Logger, Profiler and yaml-cpp, and fakes the device with `TestRHIDoubles.hpp`; `RecordingCommandList` logs every command so
 pass recording is asserted command by command. Pure helpers (uniform packing, culling, LOD selection, stream packing)
 are compiled in from `src/` and tested there too.
