@@ -149,7 +149,7 @@ namespace HedgehogEngine
         struct ControllerSlot
         {
             std::string                                      Key; // FS::MakeAssetKey of its path
-            std::filesystem::file_time_type                  WriteTime{};
+            std::optional<std::filesystem::file_time_type>   WriteTime;
             uint32_t                                         Version = 0;
             std::optional<HedgehogAnimation::AnimatorController> Controller; // empty when it does not read or validate
         };

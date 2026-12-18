@@ -21,13 +21,6 @@ namespace HedgehogEngine
 {
     namespace
     {
-        std::filesystem::file_time_type WriteTimeOf(const FS::FileSystemManager& files, const std::string& virtualPath)
-        {
-            const std::optional<std::filesystem::path> physical = files.ResolvePhysical(virtualPath);
-            std::error_code                            error;
-            return physical ? std::filesystem::last_write_time(*physical, error) : std::filesystem::file_time_type{};
-        }
-
         float StateSpeed(const HedgehogAnimation::AnimatorController& controller,
                          const HedgehogAnimation::StateMachineInstance& machine)
         {
@@ -104,7 +97,7 @@ namespace HedgehogEngine
     void AnimationSystem::LoadController(ControllerSlot& slot)
     {
         const std::string path = FS::ToAssetVirtualPath(slot.Key);
-        slot.WriteTime         = WriteTimeOf(*m_Files, path);
+        slot.WriteTime         = m_Files->GetWriteTime(path);
         slot.Controller.reset();
         ++slot.Version;
 
@@ -138,7 +131,7 @@ namespace HedgehogEngine
         m_LastControllerPoll = now;
         for (ControllerSlot& slot : m_Controllers)
         {
-            if (WriteTimeOf(*m_Files, FS::ToAssetVirtualPath(slot.Key)) == slot.WriteTime)
+            if (m_Files->GetWriteTime(FS::ToAssetVirtualPath(slot.Key)) == slot.WriteTime)
                 continue;
             LoadController(slot);
             LOGINFO("[Animation] Reloaded " + FS::ToAssetVirtualPath(slot.Key) + ".");

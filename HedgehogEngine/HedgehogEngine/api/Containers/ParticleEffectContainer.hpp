@@ -56,7 +56,7 @@ namespace HedgehogEngine
             std::string                     Key;
             std::optional<ParticleEffect>   Effect;
             std::optional<ParticleEffect>   Override;
-            std::filesystem::file_time_type WriteTime{};
+            std::optional<std::filesystem::file_time_type> WriteTime;
             uint32_t                        Version = 0;
         };
 

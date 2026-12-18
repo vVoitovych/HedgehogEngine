@@ -4,6 +4,7 @@
 #include "Bindings/ScriptHandles.hpp"
 
 #include "ECS/api/ECS.hpp"
+#include "FileSystem/api/FileSystemManager.hpp"
 
 #include "Logger/api/Logger.hpp"
 
@@ -93,15 +94,15 @@ namespace HedgehogScripting
             return;
         m_LastReloadPoll = now;
 
-        // FileSystem has no write-time query, so the compiled class keeps its physical path.
+        // A class compiled with no write time (its mount keeps none) never reloads, and a file missing
+        // mid-save is not a change: the next poll sees it back.
         std::vector<std::string> changed;
         for (const auto& [scriptPath, scriptClass] : m_Classes)
         {
-            if (scriptClass.PhysicalPath.empty())
+            if (!scriptClass.WriteTime)
                 continue;
-            std::error_code error;
-            const auto      writeTime = std::filesystem::last_write_time(scriptClass.PhysicalPath, error);
-            if (!error && writeTime != scriptClass.WriteTime)
+            const std::optional<std::filesystem::file_time_type> writeTime = m_ScriptFiles.GetWriteTime(scriptPath);
+            if (writeTime && *writeTime != *scriptClass.WriteTime)
                 changed.push_back(scriptPath);
         }
         std::sort(changed.begin(), changed.end());
@@ -129,10 +130,8 @@ namespace HedgehogScripting
         {
             // CompileClass logged why. The old class keeps running, and this version of the
             // file is not tried again: the next save is.
-            ScriptClass&    old = m_Classes.at(scriptPath);
-            std::error_code error;
-            const auto      writeTime = std::filesystem::last_write_time(old.PhysicalPath, error);
-            if (!error)
+            ScriptClass& old = m_Classes.at(scriptPath);
+            if (const auto writeTime = m_ScriptFiles.GetWriteTime(scriptPath))
                 old.WriteTime = writeTime;
             return;
         }
