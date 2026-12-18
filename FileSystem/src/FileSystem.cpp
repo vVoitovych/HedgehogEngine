@@ -138,6 +138,25 @@ namespace FS
         return std::filesystem::exists(*physPath);
     }
 
+    bool FileSystem::IsFile(const std::string& virtualPath) const
+    {
+        const auto      physPath = Resolve(virtualPath);
+        std::error_code error;
+        return physPath && std::filesystem::is_regular_file(*physPath, error);
+    }
+
+    std::optional<std::filesystem::file_time_type> FileSystem::GetWriteTime(const std::string& virtualPath) const
+    {
+        const auto physPath = Resolve(virtualPath);
+        if (!physPath)
+            return std::nullopt;
+        std::error_code error;
+        const auto      writeTime = std::filesystem::last_write_time(*physPath, error);
+        if (error)
+            return std::nullopt;
+        return writeTime;
+    }
+
     std::optional<std::vector<DirectoryEntry>> FileSystem::ListDirectory(const std::string& virtualPath) const
     {
         const auto physPath = Resolve(virtualPath);

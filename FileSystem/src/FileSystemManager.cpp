@@ -99,6 +99,20 @@ namespace FS
         return owner->Exists(virtualPath);
     }
 
+    bool FileSystemManager::IsFile(const std::string& virtualPath) const
+    {
+        const FileSystem* owner = FindOwner(virtualPath);
+        return owner && owner->IsFile(virtualPath);
+    }
+
+    std::optional<std::filesystem::file_time_type> FileSystemManager::GetWriteTime(const std::string& virtualPath) const
+    {
+        const FileSystem* owner = FindOwner(virtualPath);
+        if (!owner)
+            return std::nullopt;
+        return owner->GetWriteTime(virtualPath);
+    }
+
     std::optional<std::vector<DirectoryEntry>> FileSystemManager::ListDirectory(const std::string& virtualPath) const
     {
         const FileSystem* owner = FindOwner(virtualPath);
