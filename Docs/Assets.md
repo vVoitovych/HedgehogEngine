@@ -235,3 +235,23 @@ Every clip is decoded whole into memory: a three-minute stereo track at 48 kHz t
 |--------|---------|---------|----------|------|-----|
 | Shaders compiled at run time, hot-reloaded | shaderc or glslang | Apache-2.0; BSD-3-Clause and others | Medium | M | Edit a shader and see it without rebuilding, as graphs already reload |
 | HLSL | DirectX Shader Compiler (SPIR-V output) | NCSA (University of Illinois, as LLVM) | Low | M | Shaders written for other engines |
+
+## 3. Package archive (`.hpak`)
+
+A packaged game's content goes in one file, `Game.hpak`. It is written by the Cooker and read by the engine.
+The format is defined once, in `FileSystem/api/PackArchive.hpp`: `PackWriter` writes it, and `PackArchive` reads it,
+memory-mapped and safe from any thread. All values are little-endian.
+
+| Part | Contents |
+|------|----------|
+| Header (32 bytes) | magic `HPAK`, u32 version (1), u32 flags (none defined; any set is refused), u32 reserved, u64 table offset, u64 table size |
+| Data | each file's bytes, back to back from byte 32, in table order |
+| Table | u32 count; per file: u16 path length, UTF-8 path, u64 size, u64 data offset, u64 first chunk |
+
+- Paths inside the archive are relative, use forward slashes and are folded (`.`, `..`, repeated slashes). Lookup
+  ignores ASCII case. Two paths that differ only in case cannot both be written.
+- Files are sorted by their lowered path, so the same input always gives the same bytes.
+- Data is read in 64 KiB chunks from each file's offset. Chunks are numbered across the whole archive, so each chunk
+  has an index of its own.
+- A reader accepts only its own version, because packages are always rebuilt whole. Every offset and size is checked
+  against the file before use.

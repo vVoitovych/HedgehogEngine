@@ -1,0 +1,366 @@
+#include "doctest/doctest/doctest.h"
+
+#include "FileSystem/api/PackArchive.hpp"
+#include "test_helpers.hpp"
+
+#include <cstring>
+#include <span>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <thread>
+#include <vector>
+
+using FS::PackArchive;
+using FS::PackWriter;
+
+namespace
+{
+    // "Музыка/Тема.ogg" in UTF-8, spelt as bytes so the source charset does not matter.
+    const std::string UTF8_NAME = "\xD0\x9C\xD1\x83\xD0\xB7\xD1\x8B\xD0\xBA\xD0\xB0/\xD0\xA2\xD0\xB5\xD0\xBC\xD0\xB0.ogg";
+
+    // size bytes that differ from one position to the next, so a misplaced read shows.
+    std::string Pattern(size_t size, unsigned seed)
+    {
+        std::string bytes(size, '\0');
+        for (size_t i = 0; i < size; ++i)
+        {
+            bytes[i] = static_cast<char>((i * 131 + seed * 7 + (i >> 16)) & 0xFF);
+        }
+        return bytes;
+    }
+
+    std::string ToString(const std::vector<std::byte>& bytes)
+    {
+        return std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+    }
+
+    std::string ReadWhole(const std::filesystem::path& path)
+    {
+        std::ifstream in(path, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+
+    void Overwrite(const std::filesystem::path& path, const std::string& bytes)
+    {
+        std::ofstream out(path, std::ios::binary | std::ios::trunc);
+        out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+    }
+
+    template<typename T>
+    void Poke(std::string& bytes, size_t offset, T value)
+    {
+        for (size_t i = 0; i < sizeof(T); ++i)
+        {
+            bytes[offset + i] = static_cast<char>((static_cast<uint64_t>(value) >> (8 * i)) & 0xFF);
+        }
+    }
+
+    // One archive holding the round-trip files, written into a fresh TempDir.
+    struct PackFixture
+    {
+        TempDir               Dir;
+        std::filesystem::path Archive = Dir.Path() / "Game.hpak";
+
+        const std::vector<std::pair<std::string, std::string>> Files = {
+            { "Empty.txt", "" },
+            { "One.bin", "x" },
+            { "Data/Exact.bin", Pattern(FS::PACK_CHUNK_SIZE, 1) },
+            { "Data/Multi.bin", Pattern(FS::PACK_CHUNK_SIZE * 3 + 17, 2) },
+            { UTF8_NAME, Pattern(1000, 3) }, // UTF-8 name
+        };
+
+        PackFixture()
+        {
+            PackWriter writer;
+            int        index = 0;
+            for (const auto& [path, content] : Files)
+            {
+                writer.Add(path, Dir.WriteFile("sources/" + std::to_string(index++) + ".src", content));
+            }
+            REQUIRE(writer.Write(Archive));
+        }
+    };
+}
+
+TEST_CASE("PackArchive - every file reads back byte for byte, whole and in pieces")
+{
+    PackFixture fixture;
+    const std::shared_ptr<const PackArchive> archive = PackArchive::Open(fixture.Archive);
+    REQUIRE(archive != nullptr);
+    CHECK(archive->List().size() == fixture.Files.size());
+    CHECK_FALSE(std::filesystem::exists(fixture.Archive.string() + ".tmp"));
+
+    for (const auto& [path, content] : fixture.Files)
+    {
+        CAPTURE(path);
+        const FS::PackEntry* entry = archive->Find(path);
+        REQUIRE(entry != nullptr);
+        CHECK(entry->Path == path);
+        CHECK(entry->Size == content.size());
+
+        const std::optional<std::vector<std::byte>> whole = archive->Read(path);
+        REQUIRE(whole.has_value());
+        CHECK(ToString(*whole) == content);
+
+        std::unique_ptr<FS::FileReader> reader = archive->OpenReader(path);
+        REQUIRE(reader != nullptr);
+        CHECK(reader->GetSize() == content.size());
+        std::string             pieces;
+        std::vector<std::byte>  buffer(7000);
+        while (true)
+        {
+            const std::optional<size_t> count = reader->Read(buffer);
+            REQUIRE(count.has_value());
+            if (*count == 0)
+            {
+                break;
+            }
+            pieces.append(reinterpret_cast<const char*>(buffer.data()), *count);
+        }
+        CHECK(pieces == content);
+        CHECK(reader->Tell() == content.size());
+        CHECK_FALSE(reader->Seek(content.size() + 1));
+        if (!content.empty())
+        {
+            REQUIRE(reader->Seek(content.size() - 1));
+            REQUIRE(reader->Read(buffer) == std::optional<size_t>(1));
+            CHECK(static_cast<char>(buffer[0]) == content.back());
+        }
+    }
+}
+
+TEST_CASE("PackArchive - entries are sorted, chunks are numbered across the archive, and a reader keeps it alive")
+{
+    PackFixture fixture;
+    std::unique_ptr<FS::FileReader> reader;
+    {
+        const std::shared_ptr<const PackArchive> archive = PackArchive::Open(fixture.Archive);
+        REQUIRE(archive != nullptr);
+        const std::vector<FS::PackEntry>& entries = archive->List();
+        std::vector<std::string>          paths;
+        uint64_t                          chunk = 0;
+        for (const FS::PackEntry& entry : entries)
+        {
+            paths.push_back(entry.Path);
+            CHECK(entry.FirstChunk == chunk);
+            chunk += (entry.Size + FS::PACK_CHUNK_SIZE - 1) / FS::PACK_CHUNK_SIZE;
+        }
+        CHECK(paths == std::vector<std::string>{ "Data/Exact.bin", "Data/Multi.bin", "Empty.txt", "One.bin",
+                                                 UTF8_NAME });
+        CHECK(chunk == 1 + 4 + 0 + 1 + 1);
+        reader = archive->OpenReader("One.bin");
+    }
+    REQUIRE(reader != nullptr); // the archive itself is gone; the reader keeps its mapping
+    std::vector<std::byte> buffer(4);
+    CHECK(reader->Read(buffer) == std::optional<size_t>(1));
+    CHECK(static_cast<char>(buffer[0]) == 'x');
+}
+
+TEST_CASE("PackArchive - lookup ignores case and folds separators, '.', '..' and repeated slashes")
+{
+    PackFixture fixture;
+    const std::shared_ptr<const PackArchive> archive = PackArchive::Open(fixture.Archive);
+    REQUIRE(archive != nullptr);
+    const FS::PackEntry* multi = archive->Find("Data/Multi.bin");
+    REQUIRE(multi != nullptr);
+
+    for (const char* spelling : { "data/multi.BIN", "Data\\Multi.bin", "Data//Multi.bin", "./Data/./Multi.bin",
+                                  "Other/../Data/Multi.bin", "Data/Sub/../Multi.bin" })
+    {
+        CAPTURE(spelling);
+        CHECK(archive->Find(spelling) == multi);
+    }
+    CHECK(archive->Find(UTF8_NAME) != nullptr);
+    for (const char* outside : { "../Data/Multi.bin", "Data/../../Data/Multi.bin", "/Data/Multi.bin",
+                                 "C:/Data/Multi.bin", "assets://Data/Multi.bin", "", ".", "Data/Missing.bin" })
+    {
+        CAPTURE(outside);
+        CHECK(archive->Find(outside) == nullptr);
+        CHECK_FALSE(archive->Read(outside).has_value());
+        CHECK(archive->OpenReader(outside) == nullptr);
+    }
+    CHECK(FS::MakePackKey("A\\B//./C/../D.TXT") == std::optional<std::string>("a/b/d.txt"));
+}
+
+TEST_CASE("PackWriter - equal input gives equal bytes, whatever order it was added in")
+{
+    TempDir dir;
+    const auto a = dir.WriteFile("a.src", Pattern(70000, 4));
+    const auto b = dir.WriteFile("b.src", "bee");
+
+    PackWriter first;
+    first.Add("Scripts/B.lua", b);
+    first.Add("Scenes/A.yaml", a);
+    PackWriter second;
+    second.Add("Scenes/A.yaml", a);
+    second.Add("Scripts/B.lua", b);
+    REQUIRE(first.Write(dir.Path() / "first.hpak"));
+    REQUIRE(second.Write(dir.Path() / "second.hpak"));
+    CHECK(ReadWhole(dir.Path() / "first.hpak") == ReadWhole(dir.Path() / "second.hpak"));
+
+    // Writing again replaces the archive.
+    PackWriter third;
+    third.Add("Only.txt", b);
+    REQUIRE(third.Write(dir.Path() / "first.hpak"));
+    const auto replaced = PackArchive::Open(dir.Path() / "first.hpak");
+    REQUIRE(replaced != nullptr);
+    CHECK(replaced->List().size() == 1);
+}
+
+TEST_CASE("PackWriter - a bad path, two paths equal ignoring case, or an unreadable source write nothing")
+{
+    TempDir dir;
+    const auto source = dir.WriteFile("a.src", "a");
+    const auto target = dir.Path() / "Game.hpak";
+    const std::string before = "an old archive";
+    Overwrite(target, before);
+
+    SUBCASE("two paths equal ignoring case")
+    {
+        PackWriter writer;
+        writer.Add("Scenes/Level.yaml", source);
+        writer.Add("scenes\\LEVEL.yaml", source);
+        CHECK_FALSE(writer.Write(target));
+    }
+    SUBCASE("a path out of the root")
+    {
+        PackWriter writer;
+        writer.Add("../Level.yaml", source);
+        CHECK_FALSE(writer.Write(target));
+    }
+    SUBCASE("a missing source")
+    {
+        PackWriter writer;
+        writer.Add("Level.yaml", source);
+        writer.Add("Missing.yaml", dir.Path() / "missing.src");
+        CHECK_FALSE(writer.Write(target));
+    }
+    CHECK(ReadWhole(target) == before);
+    CHECK_FALSE(std::filesystem::exists(target.string() + ".tmp"));
+}
+
+TEST_CASE("PackArchive - a truncated, foreign or out-of-range archive fails to open")
+{
+    PackFixture fixture;
+    const std::string good = ReadWhole(fixture.Archive);
+    REQUIRE(good.size() > FS::PACK_HEADER_SIZE);
+    uint64_t tableOffset = 0;
+    std::memcpy(&tableOffset, good.data() + 16, sizeof(tableOffset));
+    REQUIRE(tableOffset > FS::PACK_HEADER_SIZE);
+    REQUIRE(tableOffset < good.size());
+    const auto broken = fixture.Dir.Path() / "Broken.hpak";
+
+    std::vector<std::pair<std::string, std::string>> cases;
+    cases.emplace_back("empty", "");
+    cases.emplace_back("shorter than a header", good.substr(0, 20));
+    cases.emplace_back("header only", good.substr(0, FS::PACK_HEADER_SIZE));
+    cases.emplace_back("cut in the data", good.substr(0, static_cast<size_t>(tableOffset) - 10));
+    cases.emplace_back("cut in the table", good.substr(0, good.size() - 3));
+    cases.emplace_back("a byte too many", good + "!");
+    {
+        std::string bytes = good;
+        bytes[0]          = 'X';
+        cases.emplace_back("wrong magic", bytes);
+    }
+    {
+        std::string bytes = good;
+        Poke<uint32_t>(bytes, 4, FS::PACK_VERSION + 1);
+        cases.emplace_back("wrong version", bytes);
+    }
+    {
+        std::string bytes = good;
+        Poke<uint32_t>(bytes, 8, 1);
+        cases.emplace_back("unknown flag", bytes);
+    }
+    {
+        std::string bytes = good;
+        Poke<uint64_t>(bytes, 16, good.size() + 100);
+        cases.emplace_back("table offset past the end", bytes);
+    }
+    {
+        std::string bytes = good;
+        Poke<uint32_t>(bytes, static_cast<size_t>(tableOffset), 0xFFFFFFFF);
+        cases.emplace_back("entry count too large", bytes);
+    }
+    {
+        // The first entry: u16 length, path, then size, offset and first chunk.
+        const size_t entry  = static_cast<size_t>(tableOffset) + 4;
+        uint16_t     length = 0;
+        std::memcpy(&length, good.data() + entry, sizeof(length));
+        const size_t sizeAt   = entry + 2 + length;
+        const size_t offsetAt = sizeAt + 8;
+        const size_t chunkAt  = offsetAt + 8;
+
+        std::string bytes = good;
+        Poke<uint64_t>(bytes, offsetAt, ~uint64_t{ 0 } - 4);
+        cases.emplace_back("entry offset out of range", bytes);
+
+        bytes = good;
+        Poke<uint64_t>(bytes, sizeAt, ~uint64_t{ 0 });
+        cases.emplace_back("entry size out of range", bytes);
+
+        bytes = good;
+        Poke<uint64_t>(bytes, offsetAt, 3);
+        cases.emplace_back("entry inside the header", bytes);
+
+        bytes = good;
+        Poke<uint64_t>(bytes, chunkAt, 9);
+        cases.emplace_back("chunks out of order", bytes);
+
+        bytes = good;
+        Poke<uint16_t>(bytes, entry, 0xFFFF);
+        cases.emplace_back("path length past the table", bytes);
+    }
+
+    for (const auto& [name, bytes] : cases)
+    {
+        CAPTURE(name);
+        Overwrite(broken, bytes);
+        CHECK(PackArchive::Open(broken) == nullptr);
+    }
+    CHECK(PackArchive::Open(fixture.Dir.Path() / "Missing.hpak") == nullptr);
+    Overwrite(broken, good);
+    CHECK(PackArchive::Open(broken) != nullptr); // the same bytes, untouched, open
+}
+
+TEST_CASE("PackArchive - threads reading at once each get the right bytes")
+{
+    PackFixture fixture;
+    const std::shared_ptr<const PackArchive> archive = PackArchive::Open(fixture.Archive);
+    REQUIRE(archive != nullptr);
+
+    constexpr int     THREADS = 8;
+    std::vector<int>  failures(THREADS, 0);
+    std::vector<std::thread> threads;
+    for (int t = 0; t < THREADS; ++t)
+    {
+        threads.emplace_back([&, t]
+        {
+            for (int round = 0; round < 20; ++round)
+            {
+                for (const auto& [path, content] : fixture.Files)
+                {
+                    const auto whole = archive->Read(path);
+                    if (!whole || ToString(*whole) != content)
+                    {
+                        ++failures[t];
+                    }
+                    std::unique_ptr<FS::FileReader> reader = archive->OpenReader(path);
+                    std::string                     bytes(content.size(), '\0');
+                    const auto count = reader ? reader->Read(std::as_writable_bytes(std::span(bytes)))
+                                              : std::optional<size_t>{};
+                    if (!count || *count != content.size() || bytes != content)
+                    {
+                        ++failures[t];
+                    }
+                }
+            }
+        });
+    }
+    for (std::thread& thread : threads)
+    {
+        thread.join();
+    }
+    CHECK(failures == std::vector<int>(THREADS, 0));
+}
