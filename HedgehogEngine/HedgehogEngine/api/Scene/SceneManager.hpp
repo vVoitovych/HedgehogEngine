@@ -65,6 +65,11 @@ namespace HedgehogEngine
         SceneManager(SceneManager&&)                 = delete;
         SceneManager& operator=(SceneManager&&)      = delete;
 
+        // Replaces the world with the scene file at filePath: a virtual path ("assets://Scenes/a.yaml",
+        // anything holding "://") as it is, or a disk path under a registered mount, which is named
+        // by that mount first. Either way GetScenePath() is the virtual path. False, logged, for a
+        // path under no mount or a file that does not exist (the world is then untouched), or one
+        // that does not read or parse (the world is then left empty).
         HEDGEHOG_ENGINE_API bool LoadScene(const std::string& filePath);
         // LoadScene of a document already read and parsed (a background load's): the world replaced
         // by it, the scene path set to virtualPath. False, logged, when it does not read.

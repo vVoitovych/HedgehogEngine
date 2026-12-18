@@ -51,7 +51,11 @@ namespace HedgehogEngine
 
     bool SceneManager::LoadScene(const std::string& filePath)
     {
-        const auto virtualPath = m_FileSystem.ToVirtualPath(filePath);
+        // A virtual path is used as it is, so a scene with no file on disk (one in an archive)
+        // loads; a disk path is named by its mount first.
+        const bool                       isVirtual   = filePath.find("://") != std::string::npos;
+        const std::optional<std::string> virtualPath = isVirtual ? std::optional<std::string>(filePath)
+                                                                 : m_FileSystem.ToVirtualPath(filePath);
         if (!virtualPath)
         {
             LOGERROR("SceneManager::LoadScene: path is not under any registered mount (path: ", filePath, ")");
