@@ -81,12 +81,15 @@ TEST_CASE("SceneManager::LoadScene - an unknown mount and a missing file fail wi
     {
         LogCapture log;
         CHECK_FALSE(folder.Scenes.LoadScene("nowhere://Two.yaml"));
+        CHECK(log.Has("No FileSystem owns virtual path"));
         CHECK(log.Has("nowhere://Two.yaml"));
+        CHECK_FALSE(log.Has("file does not exist"));
     }
     SUBCASE("missing file under a known mount")
     {
         LogCapture log;
         CHECK_FALSE(folder.Scenes.LoadScene("scenes://Missing.yaml"));
+        CHECK(log.Has("file does not exist"));
         CHECK(log.Has("scenes://Missing.yaml"));
     }
     SUBCASE("disk path under no mount")
@@ -99,4 +102,15 @@ TEST_CASE("SceneManager::LoadScene - an unknown mount and a missing file fail wi
 
     CHECK(folder.Scenes.GetScenePath() == "scenes://Two.yaml");
     CHECK(folder.Scenes.CaptureSnapshot().Yaml == loaded);
+}
+
+TEST_CASE("SceneManager::LoadScene - every spelling of one virtual path gives one scene path")
+{
+    for (const std::string spelling : { "scenes://Two.yaml", "scenes://./Two.yaml", "scenes://.//Two.yaml" })
+    {
+        CAPTURE(spelling);
+        SceneFolder folder;
+        REQUIRE(folder.Scenes.LoadScene(spelling));
+        CHECK(folder.Scenes.GetScenePath() == "scenes://Two.yaml");
+    }
 }
