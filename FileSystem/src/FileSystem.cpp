@@ -149,11 +149,15 @@ namespace FS
     {
         const auto physPath = Resolve(virtualPath);
         if (!physPath)
+        {
             return std::nullopt;
+        }
         std::error_code error;
         const auto      writeTime = std::filesystem::last_write_time(*physPath, error);
         if (error)
+        {
             return std::nullopt;
+        }
         return writeTime;
     }
 

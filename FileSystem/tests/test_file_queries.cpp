@@ -43,6 +43,7 @@ TEST_CASE("FileSystem::GetWriteTime - a file and a folder have one, a missing pa
     CHECK(fs.GetWriteTime("assets://Scenes").has_value());
     CHECK_FALSE(fs.GetWriteTime("assets://Scenes/missing.yaml").has_value());
     CHECK_FALSE(fs.GetWriteTime("engine://Scenes/a.yaml").has_value());
+    CHECK_FALSE(fs.GetWriteTime("no mount").has_value());
 }
 
 TEST_CASE("FileSystem::GetWriteTime - a rewritten file reports its new time")

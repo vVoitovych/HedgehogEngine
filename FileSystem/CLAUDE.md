@@ -30,8 +30,9 @@ The engine mounts `engine://` and `shaders://` (engine files), `project://` (`PR
 - `ENGINE_CONTENT_PREFIX` is `engine://Content/`, where the engine's own runtime files live.
 - `ListDirectory`: folders first, then files, by name.
 - `IsFile(path)` (a regular file, not a folder) and `GetWriteTime(path)` (file or folder; nullopt when missing or the
-  mount has no write times) never log a missing path. Hot reload polls `GetWriteTime`, never `ResolvePhysical`, and
-  treats nullopt as "never changes".
+  mount has no write times) never log, not even for an unknown alias, so they are safe to poll every frame. New hot
+  reload code polls `GetWriteTime` and treats nullopt as "never changes"; the older callers still using
+  `ResolvePhysical` plus `last_write_time` move over in HE-547 (and the render graph library in HE-549).
 
 ## Tests
 

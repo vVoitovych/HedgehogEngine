@@ -99,18 +99,30 @@ namespace FS
         return owner->Exists(virtualPath);
     }
 
+    // Queries polled every frame answer for each file system that owns the path without
+    // FindOwner's error: an unmounted alias is not worth a log line per poll.
     bool FileSystemManager::IsFile(const std::string& virtualPath) const
     {
-        const FileSystem* owner = FindOwner(virtualPath);
-        return owner && owner->IsFile(virtualPath);
+        for (const auto& fs : m_FileSystems)
+        {
+            if (fs->OwnsPath(virtualPath))
+            {
+                return fs->IsFile(virtualPath);
+            }
+        }
+        return false;
     }
 
     std::optional<std::filesystem::file_time_type> FileSystemManager::GetWriteTime(const std::string& virtualPath) const
     {
-        const FileSystem* owner = FindOwner(virtualPath);
-        if (!owner)
-            return std::nullopt;
-        return owner->GetWriteTime(virtualPath);
+        for (const auto& fs : m_FileSystems)
+        {
+            if (fs->OwnsPath(virtualPath))
+            {
+                return fs->GetWriteTime(virtualPath);
+            }
+        }
+        return std::nullopt;
     }
 
     std::optional<std::vector<DirectoryEntry>> FileSystemManager::ListDirectory(const std::string& virtualPath) const

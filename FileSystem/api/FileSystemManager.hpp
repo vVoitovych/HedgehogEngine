@@ -49,7 +49,8 @@ namespace FS
         // Returns true if the file at virtualPath exists on disk.
         FILE_SYSTEM_API bool Exists(const std::string& virtualPath) const;
 
-        // True if virtualPath names a regular file, through whichever FileSystem owns it.
+        // True if virtualPath names a regular file, through whichever FileSystem owns it. Unlike
+        // the other queries, this and GetWriteTime never log, not even for an unknown alias.
         [[nodiscard]] FILE_SYSTEM_API bool IsFile(const std::string& virtualPath) const;
 
         // The write time of the file or folder at virtualPath, through whichever FileSystem owns
