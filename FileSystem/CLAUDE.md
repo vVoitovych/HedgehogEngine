@@ -32,8 +32,8 @@ The engine mounts `engine://` and `shaders://` (engine files), `project://` (`PR
 - `IsFile(path)` (a regular file, not a folder) and `GetWriteTime(path)` (file or folder; nullopt when missing or the
   mount has no write times) never log, not even for an unknown alias, so they are safe to poll every frame. Hot
   reload (scripts, prefabs, particles, controllers, navmeshes, input actions) polls `GetWriteTime`, and equal
-  nullopts are no change, so on a mount without write times nothing reloads; the render graph library still uses
-  disk paths until HE-549.
+  nullopts are no change, so on a mount without write times nothing reloads; the render graph library (until HE-549)
+  and the editor's script declaration cache (`EditorGui` `FindScriptDeclarations`) still use disk write times.
 
 ## Tests
 

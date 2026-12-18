@@ -6,17 +6,6 @@
 
 namespace HInput
 {
-    namespace
-    {
-        // The file's write time, or nullopt when it cannot be found or its mount keeps none (then it never
-        // counts as changed).
-        std::optional<std::filesystem::file_time_type> WriteTimeOf(const std::string&           virtualPath,
-                                                                   const FS::FileSystemManager& fileSystem)
-        {
-            return fileSystem.GetWriteTime(virtualPath);
-        }
-    }
-
     std::optional<InputActionSet> LoadInputActions(const std::string& virtualPath, const FS::FileSystemManager& fileSystem)
     {
         const std::optional<std::string> text = fileSystem.ReadTextFile(virtualPath);
@@ -38,7 +27,7 @@ namespace HInput
     {
         InputActionsWatch watch;
         watch.VirtualPath = virtualPath;
-        watch.WriteTime   = WriteTimeOf(virtualPath, fileSystem);
+        watch.WriteTime   = fileSystem.GetWriteTime(virtualPath);
         return watch;
     }
 
@@ -49,7 +38,7 @@ namespace HInput
             return false;
         watch.LastPoll = now;
 
-        const std::optional<std::filesystem::file_time_type> writeTime = WriteTimeOf(watch.VirtualPath, fileSystem);
+        const std::optional<std::filesystem::file_time_type> writeTime = fileSystem.GetWriteTime(watch.VirtualPath);
         if (!writeTime || writeTime == watch.WriteTime || writeTime == watch.FailedWriteTime)
             return false;
 
