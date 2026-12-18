@@ -217,7 +217,7 @@ namespace Renderer
 
         RHI::IRHIDevice&            m_Device;
         RHI::IRHISwapchain&         m_Swapchain;
-        const FS::FileSystemManager& m_FileSystem; // resolves virtual graph paths
+        const FS::FileSystemManager& m_FileSystem; // reads virtual graph paths; outlives m_Library
 
         GraphPassServices    m_Services;
         EnvironmentResources m_Environment;
