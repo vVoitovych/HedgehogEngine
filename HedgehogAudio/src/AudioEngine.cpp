@@ -304,10 +304,12 @@ namespace HA
     {
         if (!m_Engine)
             return {};
-        if (!files.Exists(virtualPath))
+        if (!files.Exists(virtualPath) || files.ListDirectory(virtualPath))
         {
             if (m_StreamFailures.insert(virtualPath).second)
+            {
                 LOGERROR("[Audio] " + virtualPath + " cannot be streamed: there is no such file.");
+            }
             return {};
         }
         // The resource manager opens the file through m_StreamFiles, by virtual path, before this returns.
@@ -322,11 +324,14 @@ namespace HA
                                 (params.Loop ? static_cast<ma_uint32>(MA_SOUND_FLAG_LOOPING) : 0u);
         const ma_result result = ma_sound_init_from_file(m_Engine.get(), virtualPath.c_str(), flags,
                                                          GetBusGroup(params.Bus), nullptr, &slot.Sound);
+        m_StreamFiles->Unregister(virtualPath);
         if (result != MA_SUCCESS)
         {
             if (m_StreamFailures.insert(virtualPath).second)
+            {
                 LOGERROR("[Audio] " + virtualPath + " cannot be streamed: " +
                          std::string(ma_result_description(result)) + ".");
+            }
             m_FreeSlots.push_back(index);
             return {};
         }

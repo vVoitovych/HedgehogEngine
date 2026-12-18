@@ -99,7 +99,7 @@ TEST_CASE("Audio streaming - a looping stream plays past its end; Stop makes its
     CHECK(world.Engine.GetActiveSoundCount() == 0);
 }
 
-TEST_CASE("Audio streaming - a missing file logs once and gives an invalid handle")
+TEST_CASE("Audio streaming - a missing file, a broken one or a folder logs once and gives an invalid handle")
 {
     AudioWorld world;
     LogCapture log;
@@ -109,6 +109,11 @@ TEST_CASE("Audio streaming - a missing file logs once and gives an invalid handl
 
     CHECK_FALSE(world.Engine.PlayStream("assets://Audio/broken.wav", world.Files, {}).IsValid());
     CHECK(log.Lines("[Audio] assets://Audio/broken.wav cannot be streamed").size() == 1);
+
+    world.Dir.WriteFile("Audio/Folder/inside.wav", "x");
+    CHECK_FALSE(world.Engine.PlayStream("assets://Audio/Folder", world.Files, {}).IsValid());
+    CHECK_FALSE(world.Engine.PlayStream("assets://Audio/Folder", world.Files, {}).IsValid());
+    CHECK(log.Lines("assets://Audio/Folder").size() == 1);
     CHECK(world.Engine.GetActiveSoundCount() == 0);
 
     HA::AudioEngine stopped;
