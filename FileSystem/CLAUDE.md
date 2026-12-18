@@ -36,7 +36,8 @@ The engine mounts `engine://` and `shaders://` (engine files), `project://` (`PR
 `FS::Crypto` over Windows CNG (`bcrypt.lib`), for packed archives: random bytes, SHA-256, HMAC-SHA256, AES-256-GCM
 (ciphertext then 16-byte tag; a nonce never reused with a key) and ECDSA P-256 over SHA-256 (keys as raw X, Y[, d]).
 No third-party code and none of our own: only CNG primitives. Callable from any thread (CNG pseudo-handles, key
-handles per call); nothing throws or logs, so callers report failures. FileSystemTest compiles it directly.
+handles per call); nothing throws; unexpected CNG failures log their NTSTATUS, a wrong tag, key or signature does
+not. Temporary key buffers are wiped. FileSystemTest compiles it directly.
 
 ## Tests
 

@@ -223,3 +223,37 @@ TEST_CASE("Crypto - every function is safe from several threads at once")
     }
     CHECK(failures.load() == 0);
 }
+
+TEST_CASE("Crypto - AES-256-GCM refuses a changed tag on an empty ciphertext")
+{
+    const GcmVector& vector = GCM_VECTORS[0];
+    const auto       key    = Hex(vector.Key);
+    const auto       nonce  = Hex(vector.Nonce);
+    const auto       sealed = Hex(vector.Tag); // empty ciphertext, tag only
+    REQUIRE(Crypto::AesGcmDecrypt(key, nonce, {}, sealed).has_value());
+    for (size_t i = 0; i < sealed.size(); ++i)
+    {
+        CAPTURE(i);
+        auto changed = sealed;
+        changed[i] ^= std::byte{ 0x01 };
+        CHECK_FALSE(Crypto::AesGcmDecrypt(key, nonce, {}, changed).has_value());
+    }
+}
+
+TEST_CASE("Crypto - empty inputs hash to the published values")
+{
+    CHECK(ToVector(*Crypto::Sha256({})) == Hex("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"));
+    // HMAC-SHA256 with an empty key and empty data.
+    CHECK(ToVector(*Crypto::HmacSha256({}, {})) ==
+          Hex("b613679a0814d9ec772f95d778c35fc5ff1697c493715653c6c712144292c5ad"));
+}
+
+TEST_CASE("Crypto - ECDSA P-256 verifies the RFC 6979 A.2.5 signature of \"sample\"")
+{
+    const auto publicKey = Concat(Hex("60fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb6"),
+                                  Hex("7903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299"));
+    const auto signature = Concat(Hex("efd48b2aacb6a8fd1140dd9cd45e81d69d2c877b56aaf991c34d0ea84eaf3716"),
+                                  Hex("f7cb1c942d657c41d436c7a1b6e29f65f3e900dbb9aff4064dc4ab2f843acda8"));
+    CHECK(Crypto::EcdsaVerify(publicKey, Text("sample"), signature));
+    CHECK_FALSE(Crypto::EcdsaVerify(publicKey, Text("test"), signature));
+}

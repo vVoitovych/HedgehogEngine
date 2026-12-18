@@ -9,8 +9,9 @@
 // Cryptography for packed archives, over Windows CNG (bcrypt.lib); the engine writes none of its own.
 // Private to FileSystem: FileSystemTest compiles this source directly. Every function may be called
 // from several threads at once (CNG's algorithm pseudo-handles are shared and stateless; key handles
-// live inside one call). None throws and none logs: failures return nullopt or false, for the caller
-// to report with what it knows.
+// live inside one call). None throws: failures return nullopt or false. An unexpected CNG failure is
+// logged with its NTSTATUS; a wrong key, tag or signature, the expected refusal, is not. Key
+// material passing through temporary buffers is wiped before they are freed.
 namespace FS::Crypto
 {
     inline constexpr size_t AES_KEY_SIZE      = 32; // AES-256
@@ -34,7 +35,8 @@ namespace FS::Crypto
     [[nodiscard]] bool RandomBytes(std::span<std::byte> out);
 
     [[nodiscard]] std::optional<Sha256Digest> Sha256(std::span<const std::byte> data);
-    [[nodiscard]] std::optional<Sha256Digest> HmacSha256(std::span<const std::byte> key, std::span<const std::byte> data);
+    [[nodiscard]] std::optional<Sha256Digest> HmacSha256(std::span<const std::byte> key,
+                                                         std::span<const std::byte> data);
 
     // AES-256-GCM. Encrypt returns the ciphertext followed by the GCM_TAG_SIZE-byte tag; Decrypt takes
     // that and returns the plaintext, or nullopt when key, nonce, associated data, ciphertext or tag
