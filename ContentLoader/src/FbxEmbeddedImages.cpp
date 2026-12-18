@@ -125,7 +125,7 @@ namespace ContentLoader
         for (const std::string_view extension : EXTENSIONS)
         {
             std::string path = stem + std::string(extension);
-            if (IsFile(path, fileSystem))
+            if (fileSystem.IsFile(path))
             {
                 return path;
             }
@@ -134,10 +134,9 @@ namespace ContentLoader
     }
 
     std::optional<std::vector<LoadedEmbeddedImage>> ReadFbxEmbeddedImages(const std::string&           virtualPath,
-                                                                          const std::string&           path,
                                                                           const FS::FileSystemManager& fileSystem)
     {
-        const FbxScene scene = LoadFbxScene(path, FbxImages::Read);
+        const FbxScene scene = LoadFbxScene(virtualPath, fileSystem, FbxImages::Read);
         if (!scene)
         {
             return std::nullopt;

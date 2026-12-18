@@ -4,7 +4,10 @@ Turns files into plain data: meshes (OBJ, glTF, GLB, FBX), textures (stb_image),
 (glTF, FBX), materials (glTF, FBX), HDR environments and their bake, DDS compressed textures, mesh LODs. Results are plain
 structs (`api/Loaded*.hpp`) so header-only users (HedgehogUI, HedgehogAnimation) need no link. Every loader takes an
 `FS::FileSystemManager` and a path under `assets://` unless it names a mount, and logs once and returns nullopt on
-failure.
+failure, naming the virtual path. No loader opens a disk path: every file is read through the file system
+(`IsFile`, `ReadFile`, `ReadTextFile`), so a mount that is not a disk folder needs nothing here. A glTF's external
+buffers and images go through tinygltf's file callbacks in `src/GltfModel`, each URI (percent-decoded, `../`
+allowed) resolved next to the model by `ResolveNextTo`; OBJ is parsed from text without its `.mtl`.
 Only `src/` includes `ufbx.h` (boundary rule 7), so no `api/` header names a ufbx type.
 Loaders dispatch on `GetModelFormat` (`api/ModelFormat.hpp`, header-only), which tells model formats apart by extension
 in any case; never compare extensions by hand. Only `src/GltfModel` then tells `.glb` from `.gltf`.
@@ -19,7 +22,7 @@ in any case; never compare extensions by hand. Only `src/GltfModel` then tells `
 - glTF accessors go through one stride-aware reader (`src/GltfModel`: `ReadAccessor`, `FindSkin`, `OrderSkinJoints`,
   the one place joints are ordered). Each primitive's indices are offset by the vertices before it; one mesh is one
   draw, so several materials in one mesh keep the first with a warning.
-- FBX goes through ufbx: `src/FbxScene` (`LoadFbxScene`) is the one place a file is opened, converted to right-handed,
+- FBX goes through ufbx: `src/FbxScene` (`LoadFbxScene`) is the one place a file is read, converted to right-handed,
   Y-up metres with the unit baked into the geometry. `src/FbxMeshLoader` adds each mesh once per node that draws it, by
   its `geometry_to_world`, reversing the winding of a mirrored one.
 - FBX skins: `src/FbxSkin` (`FindFbxSkeleton`) is the one place FBX joints are found and ordered. All skins of a file

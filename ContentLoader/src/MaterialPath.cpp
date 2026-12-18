@@ -1,9 +1,6 @@
 #include "MaterialPath.hpp"
 
 #include <algorithm>
-#include <exception>
-#include <filesystem>
-#include <system_error>
 #include <vector>
 
 namespace ContentLoader
@@ -43,19 +40,5 @@ namespace ContentLoader
             result += (i ? "/" : "") + segments[i];
         }
         return result;
-    }
-
-    bool IsFile(const std::string& virtualPath, const FS::FileSystemManager& fileSystem)
-    {
-        try
-        {
-            const auto      path = fileSystem.ResolvePhysical(virtualPath);
-            std::error_code error;
-            return path.has_value() && std::filesystem::is_regular_file(*path, error);
-        }
-        catch (const std::exception&)
-        {
-            return false;
-        }
     }
 }

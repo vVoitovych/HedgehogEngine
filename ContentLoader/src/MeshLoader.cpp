@@ -19,21 +19,13 @@ namespace ContentLoader
         if (std::optional<LoadedMesh> prefetched = TakeMesh(fileName))
             return prefetched;
         const std::string virtualPath = FS::ToAssetVirtualPath(fileName);
-        const auto physPath = fileSystem.ResolvePhysical(virtualPath);
-        if (!physPath)
-        {
-            LOGERROR("Cannot resolve mesh path: ", virtualPath);
-            return std::nullopt;
-        }
-
-        const std::string path = physPath->string();
 
         std::optional<LoadedMesh> mesh;
-        switch (GetModelFormat(path))
+        switch (GetModelFormat(virtualPath))
         {
-        case ModelFormat::Obj:  mesh = LoadObj(path); break;
-        case ModelFormat::Gltf: mesh = LoadGltfMesh(path); break;
-        case ModelFormat::Fbx:  mesh = LoadFbxMesh(path); break;
+        case ModelFormat::Obj:  mesh = LoadObj(virtualPath, fileSystem); break;
+        case ModelFormat::Gltf: mesh = LoadGltfMesh(virtualPath, fileSystem); break;
+        case ModelFormat::Fbx:  mesh = LoadFbxMesh(virtualPath, fileSystem); break;
         default:
             LOGERROR("Unsupported mesh file format: ", virtualPath);
             return std::nullopt;

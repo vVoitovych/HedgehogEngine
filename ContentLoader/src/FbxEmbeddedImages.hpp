@@ -19,7 +19,7 @@ namespace ContentLoader
     // The stored image of a stem, in whichever format it has; empty when there is none.
     [[nodiscard]] std::string FindStoredImage(const std::string& stem, const FS::FileSystemManager& fileSystem);
 
-    // LoadEmbeddedImages for the FBX file at path.
+    // LoadEmbeddedImages for the FBX file at virtualPath.
     [[nodiscard]] std::optional<std::vector<LoadedEmbeddedImage>> ReadFbxEmbeddedImages(
-        const std::string& virtualPath, const std::string& path, const FS::FileSystemManager& fileSystem);
+        const std::string& virtualPath, const FS::FileSystemManager& fileSystem);
 }

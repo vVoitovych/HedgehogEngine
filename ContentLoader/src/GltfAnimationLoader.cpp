@@ -113,10 +113,11 @@ namespace ContentLoader
         }
     }
 
-    std::optional<std::vector<LoadedAnimationClip>> LoadGltfAnimations(const std::string& path)
+    std::optional<std::vector<LoadedAnimationClip>> LoadGltfAnimations(const std::string& path,
+                                                                       const FS::FileSystemManager& fileSystem)
     {
         tinygltf::Model model;
-        if (!LoadGltfModel(path, model))
+        if (!LoadGltfModel(path, fileSystem, model))
             return std::nullopt;
 
         std::vector<LoadedAnimationClip> clips;

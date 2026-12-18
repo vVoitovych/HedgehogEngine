@@ -14,16 +14,10 @@ namespace ContentLoader
                                                              const FS::FileSystemManager& fileSystem)
     {
         const std::string virtualPath = FS::ToAssetVirtualPath(fileName);
-        const auto        physPath    = fileSystem.ResolvePhysical(virtualPath);
-        if (!physPath)
-        {
-            LOGERROR("Cannot resolve material path: " + virtualPath);
-            return std::nullopt;
-        }
         switch (GetModelFormat(virtualPath))
         {
-        case ModelFormat::Gltf: return ReadGltfMaterials(virtualPath, physPath->string());
-        case ModelFormat::Fbx: return ReadFbxMaterials(virtualPath, physPath->string(), fileSystem);
+        case ModelFormat::Gltf: return ReadGltfMaterials(virtualPath, fileSystem);
+        case ModelFormat::Fbx: return ReadFbxMaterials(virtualPath, fileSystem);
         default: break;
         }
         LOGERROR("Unsupported material file format: " + virtualPath);
@@ -38,12 +32,6 @@ namespace ContentLoader
         {
             return std::vector<LoadedEmbeddedImage>{};
         }
-        const auto physPath = fileSystem.ResolvePhysical(virtualPath);
-        if (!physPath)
-        {
-            LOGERROR("Cannot resolve model path: " + virtualPath);
-            return std::nullopt;
-        }
-        return ReadFbxEmbeddedImages(virtualPath, physPath->string(), fileSystem);
+        return ReadFbxEmbeddedImages(virtualPath, fileSystem);
     }
 }
