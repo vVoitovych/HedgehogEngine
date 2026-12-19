@@ -59,7 +59,8 @@ namespace FS
 
         // Writes the archive to a temporary file beside target, then renames it over target, so a
         // failed write leaves target as it was. False, logged, when a path is invalid, two paths are
-        // equal ignoring case, a source cannot be read, or the file cannot be written.
+        // equal ignoring case, a source cannot be read, or the file cannot be written: replacing an
+        // archive that any process has open (PackArchive::Open) fails too. One writer per target.
         [[nodiscard]] FILE_SYSTEM_API bool Write(const std::filesystem::path& target) const;
 
     private:
@@ -80,6 +81,8 @@ namespace FS
 
         PackArchive(const PackArchive&)            = delete;
         PackArchive& operator=(const PackArchive&) = delete;
+        PackArchive(PackArchive&&)                 = delete;
+        PackArchive& operator=(PackArchive&&)      = delete;
 
         // The entry path names (folded by MakePackKey), or nullptr.
         [[nodiscard]] FILE_SYSTEM_API const PackEntry* Find(std::string_view path) const;
@@ -87,7 +90,8 @@ namespace FS
         // Every entry, sorted by key.
         [[nodiscard]] FILE_SYSTEM_API const std::vector<PackEntry>& List() const;
 
-        // The whole file path names, or nullopt when there is none. Logs nothing.
+        // The whole file path names, or nullopt when there is none, or when it cannot be read (a disk
+        // error under the mapping, or too large to hold). Logs nothing.
         [[nodiscard]] FILE_SYSTEM_API std::optional<std::vector<std::byte>> Read(std::string_view path) const;
 
         // A reader over the file path names, or nullptr when there is none. Logs nothing.

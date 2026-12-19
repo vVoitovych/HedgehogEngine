@@ -4,9 +4,9 @@
 #include "test_helpers.hpp"
 
 #include <cstring>
-#include <span>
 #include <fstream>
 #include <iterator>
+#include <span>
 #include <string>
 #include <thread>
 #include <vector>
@@ -363,4 +363,19 @@ TEST_CASE("PackArchive - threads reading at once each get the right bytes")
         thread.join();
     }
     CHECK(failures == std::vector<int>(THREADS, 0));
+}
+
+TEST_CASE("PackWriter - an archive that is open cannot be replaced, and stays as it was")
+{
+    PackFixture fixture;
+    const std::string                        before  = ReadWhole(fixture.Archive);
+    const std::shared_ptr<const PackArchive> archive = PackArchive::Open(fixture.Archive);
+    REQUIRE(archive != nullptr);
+
+    PackWriter writer;
+    writer.Add("Other.txt", fixture.Dir.WriteFile("other.src", "other"));
+    CHECK_FALSE(writer.Write(fixture.Archive));
+    CHECK(ReadWhole(fixture.Archive) == before);
+    CHECK_FALSE(std::filesystem::exists(fixture.Archive.string() + ".tmp"));
+    CHECK(archive->Read("One.bin").has_value()); // the open archive still reads
 }

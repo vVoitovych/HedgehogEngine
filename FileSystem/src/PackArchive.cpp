@@ -40,6 +40,12 @@ namespace FS
         const std::byte* Data    = nullptr;
         uint64_t         Size    = 0;
 
+        Mapping()                          = default;
+        Mapping(const Mapping&)            = delete;
+        Mapping& operator=(const Mapping&) = delete;
+        Mapping(Mapping&&)                 = delete;
+        Mapping& operator=(Mapping&&)      = delete;
+
         ~Mapping()
         {
             if (Data)
@@ -59,6 +65,25 @@ namespace FS
 
     namespace
     {
+        // Copies count mapped bytes. False when the disk fails under the mapping, which Windows raises
+        // as EXCEPTION_IN_PAGE_ERROR rather than as an error code.
+        bool CopyMapped(std::byte* to, const std::byte* from, size_t count) noexcept
+        {
+            __try
+            {
+                std::memcpy(to, from, count);
+                return true;
+            }
+            __except (GetExceptionCode() == EXCEPTION_IN_PAGE_ERROR ? EXCEPTION_EXECUTE_HANDLER
+                                                                    : EXCEPTION_CONTINUE_SEARCH)
+            {
+                return false;
+            }
+        }
+    }
+
+    namespace
+    {
         // A FileReader over one entry's bytes in a mapped archive, which it keeps alive.
         class PackFileReader final : public FileReader
         {
@@ -73,9 +98,9 @@ namespace FS
             std::optional<size_t> Read(std::span<std::byte> buffer) override
             {
                 const uint64_t count = std::min<uint64_t>(buffer.size(), m_Size - m_Cursor);
-                if (count != 0)
+                if (count != 0 && !CopyMapped(buffer.data(), m_Data + m_Cursor, static_cast<size_t>(count)))
                 {
-                    std::memcpy(buffer.data(), m_Data + m_Cursor, static_cast<size_t>(count));
+                    return std::nullopt;
                 }
                 m_Cursor += count;
                 return static_cast<size_t>(count);
@@ -177,8 +202,19 @@ namespace FS
         {
             return std::nullopt;
         }
-        const std::byte* const start = m_Mapping->Data + entry->Offset;
-        return std::vector<std::byte>(start, start + entry->Size);
+        try
+        {
+            std::vector<std::byte> bytes(static_cast<size_t>(entry->Size));
+            if (!CopyMapped(bytes.data(), m_Mapping->Data + entry->Offset, bytes.size()))
+            {
+                return std::nullopt;
+            }
+            return bytes;
+        }
+        catch (const std::exception&)
+        {
+            return std::nullopt; // too large to hold
+        }
     }
 
     std::unique_ptr<FileReader> PackArchive::OpenReader(std::string_view path) const
