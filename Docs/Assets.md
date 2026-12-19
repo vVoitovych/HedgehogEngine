@@ -249,7 +249,8 @@ memory-mapped and safe from any thread. All values are little-endian.
 | Table | u32 count; per file: u16 path length, UTF-8 path, u64 size, u64 data offset, u64 first chunk |
 
 - Paths inside the archive are relative, use forward slashes and are folded (`.`, `..`, repeated slashes). Lookup
-  ignores ASCII case. Two paths that differ only in case cannot both be written.
+  ignores ASCII case. Two paths that differ only in case cannot both be written. A file's path cannot also be
+  another file's folder (`a` and `a/b`).
 - Files are sorted by their lowered path, so the same input always gives the same bytes.
 - Data is read in 64 KiB chunks from each file's offset. Chunks are numbered across the whole archive, so each chunk
   has an index of its own.
