@@ -10,8 +10,7 @@
 
 namespace ContentLoader
 {
-    // path is the file on disk that virtualPath names; its images are looked for through fileSystem.
+    // The materials of the FBX file at virtualPath; the file and its images are read through fileSystem.
     [[nodiscard]] std::optional<std::vector<LoadedMaterial>> ReadFbxMaterials(const std::string& virtualPath,
-                                                                              const std::string& path,
                                                                               const FS::FileSystemManager& fileSystem);
 }

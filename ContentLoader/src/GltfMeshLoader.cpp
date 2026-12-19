@@ -168,10 +168,10 @@ namespace
     }
 }
 
-    std::optional<LoadedMesh> LoadGltfMesh(const std::string& path)
+    std::optional<LoadedMesh> LoadGltfMesh(const std::string& path, const FS::FileSystemManager& fileSystem)
     {
         tinygltf::Model model;
-        if (!LoadGltfModel(path, model))
+        if (!LoadGltfModel(path, fileSystem, model))
             return std::nullopt;
 
         LoadedMesh meshData;

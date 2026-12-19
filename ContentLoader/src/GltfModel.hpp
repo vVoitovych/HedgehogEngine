@@ -2,6 +2,8 @@
 
 #include "ThirdParty/tinygltf/tiny_gltf.h"
 
+#include "FileSystem/api/FileSystemManager.hpp"
+
 #include <cstdint>
 #include <optional>
 #include <set>
@@ -12,10 +14,12 @@
 // skin's joint order, so a mesh's vertex joints and a clip's channels name joints alike.
 namespace ContentLoader
 {
-    // Loads a .gltf or (by extension) .glb file; logs and returns false on failure. Without
-    // decodeImages the images are listed (their uri kept) but not decoded, which is all a reader of
-    // materials needs.
-    bool LoadGltfModel(const std::string& path, tinygltf::Model& model, bool decodeImages = true);
+    // Loads the .gltf or (by extension) .glb file at the virtual path through fileSystem, with its external
+    // buffers and images (URIs resolved next to it, "../" and percent escapes included); logs the virtual path
+    // and returns false on failure. Without decodeImages the images are listed (their uri kept) but not decoded,
+    // which is all a reader of materials needs.
+    bool LoadGltfModel(const std::string& path, const FS::FileSystemManager& fileSystem, tinygltf::Model& model,
+                       bool decodeImages = true);
 
     // One component of an accessor element as a double: floats as they are, integers as their
     // value, or scaled to [0, 1] (signed types to [-1, 1]) when the accessor is normalized.

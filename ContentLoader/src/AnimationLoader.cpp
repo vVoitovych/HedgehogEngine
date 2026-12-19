@@ -13,17 +13,10 @@ namespace ContentLoader
                                                                    const FS::FileSystemManager& fileSystem)
     {
         const std::string virtualPath = FS::ToAssetVirtualPath(fileName);
-        const auto        physPath    = fileSystem.ResolvePhysical(virtualPath);
-        if (!physPath)
+        switch (GetModelFormat(virtualPath))
         {
-            LOGERROR("Cannot resolve animation path: " + virtualPath);
-            return std::nullopt;
-        }
-        const std::string path = physPath->string();
-        switch (GetModelFormat(path))
-        {
-        case ModelFormat::Gltf: return LoadGltfAnimations(path);
-        case ModelFormat::Fbx: return LoadFbxAnimations(path);
+        case ModelFormat::Gltf: return LoadGltfAnimations(virtualPath, fileSystem);
+        case ModelFormat::Fbx: return LoadFbxAnimations(virtualPath, fileSystem);
         default: break;
         }
         LOGERROR("Unsupported animation file format: " + virtualPath);

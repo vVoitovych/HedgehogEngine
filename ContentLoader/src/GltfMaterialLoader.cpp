@@ -63,10 +63,11 @@ namespace ContentLoader
         }
     }
 
-    std::optional<std::vector<LoadedMaterial>> ReadGltfMaterials(const std::string& virtualPath, const std::string& path)
+    std::optional<std::vector<LoadedMaterial>> ReadGltfMaterials(const std::string& virtualPath,
+                                                                 const FS::FileSystemManager& fileSystem)
     {
         tinygltf::Model model;
-        if (!LoadGltfModel(path, model, false))
+        if (!LoadGltfModel(virtualPath, fileSystem, model, false))
             return std::nullopt;
 
         std::vector<LoadedMaterial> materials;
