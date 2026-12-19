@@ -6,6 +6,8 @@
 #include "HedgehogRenderer/Graph/GraphInstantiator.hpp"
 #include "HedgehogRenderer/Graph/RenderGraphRuntime.hpp"
 
+#include "FileSystem/api/FileSystem.hpp"
+#include "FileSystem/api/FileSystemManager.hpp"
 #include "FileSystem/tests/test_helpers.hpp"
 #include "GraphPlanOracle.hpp"
 #include "TestRHIDoubles.hpp"
@@ -14,6 +16,7 @@
 
 #include <array>
 #include <chrono>
+#include <memory>
 #include <string>
 #include <utility>
 
@@ -595,3 +598,107 @@ TEST_CASE("Names are listed before file references, and an unknown name is never
     CHECK(names[1] == NormalizeGraphReference(file.generic_string()));
 }
 
+
+namespace
+{
+    // A FileSystemManager mounting alias over dir.
+    std::unique_ptr<FS::FileSystemManager> MountOver(const TempDir& dir, const std::string& alias)
+    {
+        auto files      = std::make_unique<FS::FileSystemManager>();
+        auto fileSystem = std::make_unique<FS::FileSystem>();
+        fileSystem->RegisterPath(alias, dir.Path());
+        REQUIRE(files->Register(std::move(fileSystem)));
+        return files;
+    }
+}
+
+TEST_CASE("A mounted graph directory registers its .graph files under their stems, read by virtual path")
+{
+    const PassBuilderRegistry registry = MakeEngineRegistry();
+    TempDir dir;
+    dir.WriteFile("Graphs/b.graph", SMALL_GRAPH);
+    const std::filesystem::path a = dir.WriteFile("Graphs/a.graph", SMALL_GRAPH_WITH_SHADOW);
+    dir.WriteFile("Graphs/broken.graph", "version: 3\n");
+    dir.WriteFile("Graphs/notes.txt", "not a graph");
+    dir.WriteFile("Graphs/Nested/c.graph", SMALL_GRAPH);
+    const auto files = MountOver(dir, "engine://");
+
+    GraphAssetLibrary library(registry);
+    REQUIRE(library.RegisterMountedDirectory("engine://Graphs", *files));
+    CHECK(library.GetNames() == std::vector<std::string>{ "a", "b", "broken" });
+    CHECK(library.Find("a") != nullptr);
+    CHECK(library.Find("broken") == nullptr);
+    CHECK(std::string(library.GetLastError("broken")).find("engine://Graphs/broken.graph") != std::string::npos);
+    CHECK(std::filesystem::equivalent(library.GetFile("a"), a)); // the physical file its virtual path resolves to
+    CHECK(library.Poll().empty());
+
+    GraphAssetLibrary missing(registry);
+    CHECK_FALSE(missing.RegisterMountedDirectory("engine://Missing", *files));
+    CHECK(missing.GetNames().empty());
+}
+
+TEST_CASE("A mounted graph is hot-reloaded, a broken edit keeps the known-good one, and an added file registers")
+{
+    const PassBuilderRegistry registry = MakeEngineRegistry();
+    TempDir dir;
+    const std::filesystem::path file = dir.WriteFile("Graphs/custom.graph", SMALL_GRAPH);
+    const auto files = MountOver(dir, "engine://");
+
+    GraphAssetLibrary library(registry);
+    REQUIRE(library.RegisterMountedDirectory("engine://Graphs", *files));
+    const std::string first = PlanOf(registry, *library.Find("custom"));
+
+    // An edited file reloads.
+    dir.WriteFile("Graphs/custom.graph", SMALL_GRAPH_WITH_SHADOW);
+    Touch(file, 2);
+    CHECK(library.Poll() == std::vector<std::string>{ "custom" });
+    const std::string second = PlanOf(registry, *library.Find("custom"));
+    CHECK(second != first);
+
+    // A broken edit keeps the known-good graph.
+    dir.WriteFile("Graphs/custom.graph", "version: 1\npasses:\n  - { type: Ui\n");
+    Touch(file, 4);
+    CHECK(library.Poll().empty());
+    CHECK(std::string(library.GetLastError("custom")).find("keeping the last known-good version") != std::string::npos);
+    CHECK(PlanOf(registry, *library.Find("custom")) == second);
+
+    // A file missing mid-save is no change.
+    std::filesystem::remove(file);
+    CHECK(library.Poll().empty());
+    CHECK(PlanOf(registry, *library.Find("custom")) == second);
+
+    // A file added to the folder registers on the next Poll().
+    dir.WriteFile("Graphs/later.graph", SMALL_GRAPH);
+    Touch(dir.Path() / "Graphs", 6);
+    CHECK(library.Poll() == std::vector<std::string>{ "later" });
+    CHECK(library.Find("later") != nullptr);
+}
+
+TEST_CASE("FindOrLoad through a file system reads a virtual-path graph, and finds a missing one once created")
+{
+    const PassBuilderRegistry registry = MakeEngineRegistry();
+    TempDir dir;
+    const auto files = MountOver(dir, "assets://");
+
+    GraphAssetLibrary library(registry);
+    const std::string reference = "assets://Graphs/custom.graph";
+    CHECK(library.FindOrLoad(reference, *files) == nullptr);
+    CHECK(std::string(library.GetLastError(reference)).find("does not exist") != std::string::npos);
+    CHECK(library.GetNames().empty());
+
+    const std::filesystem::path file = dir.WriteFile("Graphs/custom.graph", SMALL_GRAPH);
+    const GraphAsset*           asset = library.FindOrLoad(reference, *files);
+    REQUIRE(asset != nullptr);
+    CHECK(library.GetLastError(reference).empty());
+    CHECK(std::filesystem::equivalent(library.GetFile(reference), file));
+    CHECK(library.FindOrLoad("assets://Graphs\\custom.graph", *files) == asset); // one entry per file
+
+    dir.WriteFile("Graphs/custom.graph", SMALL_GRAPH_WITH_SHADOW);
+    Touch(file, 2);
+    CHECK(library.Poll() == std::vector<std::string>{ NormalizeGraphReference(reference) });
+
+    // An absolute path still reads from disk.
+    const std::filesystem::path loose = dir.WriteFile("loose.graph", SMALL_GRAPH);
+    CHECK(library.FindOrLoad(loose.generic_string(), *files) != nullptr);
+    CHECK(library.GetFile(loose.generic_string()) == loose);
+}
