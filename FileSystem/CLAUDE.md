@@ -34,6 +34,11 @@ The engine mounts `engine://` and `shaders://` (engine files), `project://` (`PR
   reload (scripts, prefabs, particles, controllers, navmeshes, input actions) polls `GetWriteTime`, and equal
   nullopts are no change, so on a mount without write times nothing reloads; the render graph library (until HE-549)
   and the editor's script declaration cache (`EditorGui` `FindScriptDeclarations`) still use disk write times.
+- `OpenFile(path)` returns a `FileReader` (`api/FileReader.hpp`) for reading in pieces with `Read`, `Seek`, `Tell` and
+  `GetSize`, for files too large to read whole (streamed audio). Seeking past the end fails; reading at the end gives 0.
+  One reader belongs to one thread; separate readers of a file are independent; opening must not race with
+  (un)registering mounts. A file that shrinks under a reader gives a read error, never a short read. `src/DiskFileReader`
+  is the disk one.
 
 ## Tests
 
