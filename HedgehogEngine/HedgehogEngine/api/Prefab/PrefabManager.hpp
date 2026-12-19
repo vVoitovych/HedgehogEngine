@@ -109,7 +109,7 @@ namespace HedgehogEngine
         struct CachedPrefab
         {
             std::shared_ptr<const YAML::Node> Root;
-            std::filesystem::file_time_type   WriteTime;
+            std::optional<std::filesystem::file_time_type> WriteTime;
         };
 
         // The prefab's subtree document as its file holds it, read again when its file changed;

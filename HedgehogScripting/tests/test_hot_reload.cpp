@@ -197,3 +197,28 @@ TEST_CASE("Hot reload - a faulted script gets a fresh chance with the new code")
     CHECK(Said(log) == std::vector<std::string>{ "fixed", "fixed" });
     REQUIRE(world.Stop());
 }
+
+TEST_CASE("Hot reload - a file missing for a moment while it is saved is no change, and its new version reloads")
+{
+    EngineWorld world;
+    world.WriteScript("Counter.lua", V1);
+    (void)world.AddScripted("Scripts/Counter.lua");
+    const Clock::time_point t0{};
+
+    LogCapture log;
+    REQUIRE(world.Context.Play());
+    world.Frame(STEP);
+    world.RemoveScript("Counter.lua");
+    world.Scripts->ReloadChangedScripts(world.Ecs(), t0);
+    world.Frame(STEP);
+    CHECK(log.Lines("Reloaded").empty());
+    CHECK(log.Lines("[ERROR]").empty());
+
+    world.WriteScript("Counter.lua", V1);
+    world.RewriteScript("Counter.lua", V2);
+    world.Scripts->ReloadChangedScripts(world.Ecs(), t0 + milliseconds(1000));
+    world.Frame(STEP);
+    CHECK(log.Lines("Reloaded assets://Scripts/Counter.lua for 1 entities").size() == 1);
+    CHECK(log.Lines("[ERROR]").empty());
+    REQUIRE(world.Stop());
+}
