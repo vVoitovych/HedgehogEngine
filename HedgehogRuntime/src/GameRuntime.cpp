@@ -88,7 +88,7 @@ namespace Runtime
         {
             FS::FileSystemManager projectFiles;
             auto                  projectRoot = std::make_unique<FS::FileSystem>();
-            (void)projectRoot->RegisterPath(FS::PROJECT_ALIAS, FS::GetProjectRootDirectory());
+            (void)FS::MountProjectFiles(*projectRoot); // the package archive's when one is set
             (void)projectFiles.Register(std::move(projectRoot));
             if (!projectFiles.Exists(m_Desc.ProjectPath))
                 LOGINFO("[Runtime] No project settings at ", m_Desc.ProjectPath, "; using the defaults.");
