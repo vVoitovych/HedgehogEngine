@@ -558,10 +558,12 @@ TEST_CASE("FileSystemManager::ListDirectory - names outside the code page do not
     TempDir tmp;
     tmp.WriteFile("b.txt", "b");
     tmp.MakeSubdir("Alpha");
-    // Cyrillic, CJK and an emoji: at least the last is outside every ANSI code page.
-    for (const wchar_t* name : { L"Музыка.txt", L"中文.txt", L"\U0001F600.txt" })
+    // Cyrillic, CJK and an emoji: CP1252 holds none of them and only a UTF-8 code page holds the emoji,
+    // so which ones list depends on the machine. That nothing throws and the rest list does not.
+    for (const wchar_t* name : { L"\u041C\u0443\u0437\u044B\u043A\u0430.txt", L"\u4E2D\u6587.txt", L"\U0001F600.txt" })
     {
         std::ofstream(tmp.Path() / name, std::ios::binary) << "x";
+        REQUIRE(std::filesystem::exists(tmp.Path() / name));
     }
     tmp.WriteFile("a.txt", "a");
 
@@ -572,7 +574,7 @@ TEST_CASE("FileSystemManager::ListDirectory - names outside the code page do not
     CHECK_NOTHROW(entries = manager.ListDirectory("assets://"));
     REQUIRE(entries.has_value());
     CHECK(entries->size() >= 3u);
-    CHECK(entries->size() < 6u); // the emoji has no code page spelling
+    CHECK(entries->size() <= 6u);
     std::vector<FS::DirectoryEntry> ascii;
     for (const FS::DirectoryEntry& entry : *entries)
     {

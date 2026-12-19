@@ -192,18 +192,22 @@ namespace FS
         for (; !error && item != std::filesystem::directory_iterator(); item.increment(error))
         {
             std::error_code typeError;
-            const bool      isDirectory = item->is_directory(typeError);
+            const bool      isDirectory = item->is_directory(typeError); // an unknown type lists as a file
+            std::string     name;
             try
             {
-                entries.push_back({ item->path().filename().string(), isDirectory });
+                name = item->path().filename().string();
             }
-            catch (const std::exception&)
+            catch (const std::system_error&)
             {
                 ++skipped;
+                continue;
             }
+            entries.push_back({ std::move(name), isDirectory });
         }
         if (error)
         {
+            LOGWARNING("[FileSystem] Listing", virtualPath, "failed:", error.message());
             return std::nullopt;
         }
         if (skipped != 0)

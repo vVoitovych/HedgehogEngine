@@ -119,6 +119,7 @@ namespace Renderer
         // code page is skipped (a graph is known by an ASCII name) rather than throwing out of a frame.
         std::vector<std::string> loaded;
         std::error_code          error;
+        size_t                   skipped = 0;
         std::filesystem::directory_iterator item(m_Directory, error);
         for (; !error && item != std::filesystem::directory_iterator(); item.increment(error))
         {
@@ -135,9 +136,9 @@ namespace Renderer
                 name   = file.stem().string();
                 source = file.string();
             }
-            catch (const std::exception&)
+            catch (const std::system_error&)
             {
-                LOGWARNING("[RenderGraph] A graph file named outside the code page is skipped.");
+                ++skipped;
                 continue;
             }
             if (m_Entries.contains(name))
@@ -149,6 +150,13 @@ namespace Renderer
                 LOGINFO("Registered graph '", name, "' from ", source);
                 loaded.push_back(name);
             }
+        }
+        if (skipped != 0)
+        {
+            const std::u8string folder = m_Directory.u8string(); // UTF-8 never fails to convert
+            LOGWARNING("[RenderGraph]", skipped, "graph files in",
+                       std::string(reinterpret_cast<const char*>(folder.data()), folder.size()),
+                       "are named outside the code page and are skipped.");
         }
         return loaded;
     }
@@ -287,6 +295,7 @@ namespace Renderer
 
     bool GraphAssetLibrary::Load(const std::string& name, Entry& entry) const
     {
+        // entry.File converts: every Register caller built it from a string, or converted it first.
         const std::string source = entry.Files ? entry.VirtualPath : entry.File.string();
         const std::string label  = "graph '" + name + "' (" + source + ")";
         const char* const fallback = entry.KnownGood ? "; keeping the last known-good version"

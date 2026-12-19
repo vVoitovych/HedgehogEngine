@@ -474,12 +474,17 @@ TEST_CASE("A graph directory registers every .graph file under its stem, in sort
     {
         TempDir dir;
         dir.WriteFile("a.graph", SMALL_GRAPH);
-        std::ofstream(dir.Path() / L"\U0001F600.graph", std::ios::binary) << SMALL_GRAPH;
+        const std::filesystem::path emoji = dir.Path() / L"\U0001F600.graph";
+        std::ofstream(emoji, std::ios::binary) << SMALL_GRAPH;
+        REQUIRE(std::filesystem::exists(emoji));
 
         bool registered = false;
         CHECK_NOTHROW(registered = library.RegisterDirectory(dir.Path()));
         CHECK(registered);
-        CHECK(library.GetNames() == std::vector<std::string>{ "a" });
+        // A UTF-8 code page can spell the emoji, so the graph may register too; "a" always does.
+        const std::vector<std::string> names = library.GetNames();
+        CHECK(std::find(names.begin(), names.end(), "a") != names.end());
+        CHECK(names.size() <= 2u);
     }
     SUBCASE("a missing directory registers nothing")
     {
