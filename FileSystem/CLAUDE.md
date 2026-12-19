@@ -36,6 +36,22 @@ The engine mounts `engine://` and `shaders://` (engine files), `project://` (`PR
   (un)registering mounts. A file that shrinks under a reader gives a read error, never a short read. `src/DiskFileReader`
   is the disk one.
 
+## Package archives (`api/PackArchive.hpp`)
+
+The `.hpak` format (layout in `Docs/Assets.md`), defined once for both sides; `src/PackFormat` holds the byte layout.
+
+- `PackWriter::Add(path, source)` then `Write(target)`: entries are sorted by `MakePackKey`, so equal input gives
+  equal bytes. It writes to `<target>.tmp` and then renames over `target`, so a failure leaves the old archive as it
+  was. A bad path, two paths equal ignoring case, or an unreadable source fails with a log, and so does replacing an
+  archive that any process has open. One writer per target.
+- `PackArchive::Open(path)` returns a `shared_ptr<const PackArchive>`, or null with a log. The file is mapped
+  read-only and opened without write sharing. Every method is const and safe from any thread. `Find`, `List`, `Read`
+  and `OpenReader` log nothing, and a reader keeps its archive alive. A disk error under the mapping is a read error
+  (nullopt), not a crash.
+- `MakePackKey`: backslashes become slashes; `.`, `..` and repeated slashes fold; ASCII letters are lowered. An empty
+  path, a rooted one, one holding `:`, or one that leaves the root has no key.
+- Windows only: the mapping uses Win32.
+
 ## Tests
 
 `FileSystemTest`. `tests/test_helpers.hpp`'s `TempDir` (RAII temp folder) is reused by most other test projects.

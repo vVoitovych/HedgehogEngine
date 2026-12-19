@@ -1,0 +1,110 @@
+#pragma once
+
+#include "FileSystemApi.hpp"
+#include "FileReader.hpp"
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+namespace FS
+{
+    // The .hpak package archive: one file holding a package's content, the one definition of its
+    // format for the writer (the Cooker) and the reader (a packaged game). Little-endian:
+    //
+    //   header  32 bytes: magic "HPAK", u32 version, u32 flags, u32 reserved (0),
+    //                     u64 table offset, u64 table size
+    //   data    each file's bytes, back to back from offset PACK_HEADER_SIZE, in entry order
+    //   table   u32 count, then per entry: u16 path length, path (UTF-8), u64 size, u64 data
+    //           offset, u64 first chunk
+    //
+    // A file's data is read in PACK_CHUNK_SIZE chunks from its offset; chunks are numbered across
+    // the whole archive in entry order (an empty file has none), so each has an index of its own.
+    // A reader accepts only PACK_VERSION: packages are always rebuilt whole. No flag is defined yet,
+    // and an archive with any flag set is refused.
+    inline constexpr char     PACK_MAGIC[4]    = { 'H', 'P', 'A', 'K' };
+    inline constexpr uint32_t PACK_VERSION     = 1;
+    inline constexpr uint64_t PACK_HEADER_SIZE = 32;
+    inline constexpr uint64_t PACK_CHUNK_SIZE  = 64 * 1024;
+
+    // The key a path inside an archive is found by: backslashes to slashes, repeated slashes, "."
+    // and ".." folded, ASCII letters lowered (other bytes kept as they are). nullopt for an empty path,
+    // a rooted one, one holding ":" (a drive or a mount), or one whose ".." leaves the archive's root.
+    [[nodiscard]] FILE_SYSTEM_API std::optional<std::string> MakePackKey(std::string_view path);
+
+    // One file in an archive. Path is as written (folded, case kept); Size is its byte count.
+    struct PackEntry
+    {
+        std::string Path;
+        uint64_t    Size       = 0;
+        uint64_t    Offset     = 0; // of its data from the archive's start
+        uint64_t    FirstChunk = 0; // archive-wide index of its first chunk
+    };
+
+    // Collects files and writes them as one archive. Equal input gives equal bytes: entries are
+    // sorted by key, whatever order they were added in.
+    class PackWriter
+    {
+    public:
+        // Adds the file at source under archivePath (a relative path, folded on Write). Nothing is
+        // read until Write.
+        FILE_SYSTEM_API void Add(std::string archivePath, std::filesystem::path source);
+
+        // Writes the archive to a temporary file beside target, then renames it over target, so a
+        // failed write leaves target as it was. False, logged, when a path is invalid, two paths are
+        // equal ignoring case, a source cannot be read, or the file cannot be written: replacing an
+        // archive that any process has open (PackArchive::Open) fails too. One writer per target.
+        [[nodiscard]] FILE_SYSTEM_API bool Write(const std::filesystem::path& target) const;
+
+    private:
+        std::vector<std::pair<std::string, std::filesystem::path>> m_Files;
+    };
+
+    // A read-only archive, memory-mapped: every method is const and safe from any thread without
+    // locks. Readers it hands out keep it alive.
+    class PackArchive : public std::enable_shared_from_this<PackArchive>
+    {
+    public:
+        // The archive at path, or nullptr, logged, when it cannot be opened or is not a valid archive
+        // of this version: every offset and size is checked against the file before use.
+        [[nodiscard]] FILE_SYSTEM_API static std::shared_ptr<const PackArchive> Open(
+            const std::filesystem::path& path);
+
+        FILE_SYSTEM_API ~PackArchive();
+
+        PackArchive(const PackArchive&)            = delete;
+        PackArchive& operator=(const PackArchive&) = delete;
+        PackArchive(PackArchive&&)                 = delete;
+        PackArchive& operator=(PackArchive&&)      = delete;
+
+        // The entry path names (folded by MakePackKey), or nullptr.
+        [[nodiscard]] FILE_SYSTEM_API const PackEntry* Find(std::string_view path) const;
+
+        // Every entry, sorted by key.
+        [[nodiscard]] FILE_SYSTEM_API const std::vector<PackEntry>& List() const;
+
+        // The whole file path names, or nullopt when there is none, or when it cannot be read (a disk
+        // error under the mapping, or too large to hold). Logs nothing.
+        [[nodiscard]] FILE_SYSTEM_API std::optional<std::vector<std::byte>> Read(std::string_view path) const;
+
+        // A reader over the file path names, or nullptr when there is none. Logs nothing.
+        [[nodiscard]] FILE_SYSTEM_API std::unique_ptr<FileReader> OpenReader(std::string_view path) const;
+
+    private:
+        struct Mapping;
+
+        explicit PackArchive(std::unique_ptr<Mapping> mapping);
+        static std::unique_ptr<Mapping> MapFile(const std::filesystem::path& path, std::string& error);
+
+        std::unique_ptr<Mapping>                m_Mapping;
+        std::vector<PackEntry>                  m_Entries;
+        std::unordered_map<std::string, size_t> m_Index; // key -> entry
+    };
+}
