@@ -58,6 +58,12 @@ public:
         std::filesystem::last_write_time(path, before + std::chrono::seconds(5));
     }
 
+    // Deletes Scripts/<name>, as an editor may for a moment while it saves.
+    void RemoveScript(const std::string& name) const
+    {
+        std::filesystem::remove(m_Dir.Path() / "Scripts" / name);
+    }
+
     // A new game object (Transform and Hierarchy) running scriptPath.
     ECS::Entity AddScripted(const std::string& scriptPath, bool enabled = true)
     {

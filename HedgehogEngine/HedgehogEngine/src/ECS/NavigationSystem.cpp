@@ -53,7 +53,7 @@ namespace HedgehogEngine
         else if (!m_Key.empty() && m_Files && now - m_LastPoll >= POLL_INTERVAL)
         {
             m_LastPoll = now;
-            if (GetWriteTime(m_Key) != m_WriteTime)
+            if (m_Files->GetWriteTime(FS::ToAssetVirtualPath(m_Key)) != m_WriteTime)
                 Load(m_Key);
         }
 
@@ -61,24 +61,12 @@ namespace HedgehogEngine
             ecs.GetComponent<NavMeshComponent>(entity).Loaded = entity == chosen && m_NavMesh.IsLoaded();
     }
 
-    std::filesystem::file_time_type NavigationSystem::GetWriteTime(const std::string& key) const
-    {
-        std::error_code error;
-        if (const auto physical = m_Files->ResolvePhysical(FS::ToAssetVirtualPath(key)))
-        {
-            const auto time = std::filesystem::last_write_time(*physical, error);
-            if (!error)
-                return time;
-        }
-        return std::filesystem::file_time_type::min();
-    }
-
     void NavigationSystem::Load(const std::string& key)
     {
         m_NavMesh.Unload();
         if (!m_Files)
             return;
-        m_WriteTime            = GetWriteTime(key);
+        m_WriteTime            = m_Files->GetWriteTime(FS::ToAssetVirtualPath(key));
         const std::string path = FS::ToAssetVirtualPath(key);
         if (!m_Files->Exists(path))
         {

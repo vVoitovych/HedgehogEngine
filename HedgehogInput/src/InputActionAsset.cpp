@@ -6,24 +6,6 @@
 
 namespace HInput
 {
-    namespace
-    {
-        // The file's write time, or nullopt when it cannot be found. FileSystem has no write-time
-        // query, so this goes through the physical path, as script hot reload does.
-        std::optional<std::filesystem::file_time_type> WriteTimeOf(const std::string&           virtualPath,
-                                                                   const FS::FileSystemManager& fileSystem)
-        {
-            const std::optional<std::filesystem::path> physical = fileSystem.ResolvePhysical(virtualPath);
-            if (!physical)
-                return std::nullopt;
-            std::error_code error;
-            const auto      writeTime = std::filesystem::last_write_time(*physical, error);
-            if (error)
-                return std::nullopt;
-            return writeTime;
-        }
-    }
-
     std::optional<InputActionSet> LoadInputActions(const std::string& virtualPath, const FS::FileSystemManager& fileSystem)
     {
         const std::optional<std::string> text = fileSystem.ReadTextFile(virtualPath);
@@ -45,7 +27,7 @@ namespace HInput
     {
         InputActionsWatch watch;
         watch.VirtualPath = virtualPath;
-        watch.WriteTime   = WriteTimeOf(virtualPath, fileSystem);
+        watch.WriteTime   = fileSystem.GetWriteTime(virtualPath);
         return watch;
     }
 
@@ -56,7 +38,7 @@ namespace HInput
             return false;
         watch.LastPoll = now;
 
-        const std::optional<std::filesystem::file_time_type> writeTime = WriteTimeOf(watch.VirtualPath, fileSystem);
+        const std::optional<std::filesystem::file_time_type> writeTime = fileSystem.GetWriteTime(watch.VirtualPath);
         if (!writeTime || writeTime == watch.WriteTime || writeTime == watch.FailedWriteTime)
             return false;
 

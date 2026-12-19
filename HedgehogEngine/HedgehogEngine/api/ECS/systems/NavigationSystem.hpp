@@ -51,12 +51,11 @@ namespace HedgehogEngine
 
     private:
         void Load(const std::string& key);
-        [[nodiscard]] std::filesystem::file_time_type GetWriteTime(const std::string& key) const;
 
         const FS::FileSystemManager*          m_Files = nullptr;
         HN::NavMesh                           m_NavMesh;
         std::string                           m_Key;
-        std::filesystem::file_time_type       m_WriteTime{};
+        std::optional<std::filesystem::file_time_type> m_WriteTime; // equal nullopts are no change
         std::chrono::steady_clock::time_point m_LastPoll{};
     };
 }

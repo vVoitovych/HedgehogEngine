@@ -100,14 +100,13 @@ namespace HedgehogEngine
 
     std::shared_ptr<const YAML::Node> PrefabManager::Load(const std::string& path)
     {
-        const std::optional<std::filesystem::path> physical = m_FileSystem.ResolvePhysical(path);
-        std::error_code                            error;
-        const auto writeTime = physical ? std::filesystem::last_write_time(*physical, error) : std::filesystem::file_time_type{};
-        if (!physical || error)
+        if (!m_FileSystem.IsFile(path))
         {
             LOGERROR("[Prefab] " + path + " does not exist.");
             return nullptr;
         }
+        // nullopt on a mount that keeps no write times: the file never changes, so the cached copy stays.
+        const std::optional<std::filesystem::file_time_type> writeTime = m_FileSystem.GetWriteTime(path);
 
         if (const auto cached = m_Cache.find(path); cached != m_Cache.end() && cached->second.WriteTime == writeTime)
             return cached->second.Root;

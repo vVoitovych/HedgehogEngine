@@ -8,16 +8,6 @@
 
 namespace HedgehogEngine
 {
-    namespace
-    {
-        std::filesystem::file_time_type WriteTimeOf(const FS::FileSystemManager& files, const std::string& virtualPath)
-        {
-            const std::optional<std::filesystem::path> physical = files.ResolvePhysical(virtualPath);
-            std::error_code                            error;
-            return physical ? std::filesystem::last_write_time(*physical, error) : std::filesystem::file_time_type{};
-        }
-    }
-
     ParticleEffectContainer::ParticleEffectContainer(const FS::FileSystemManager& fileSystem)
         : m_FileSystem(fileSystem)
     {
@@ -26,7 +16,7 @@ namespace HedgehogEngine
     bool ParticleEffectContainer::Load(Entry& entry)
     {
         const std::string virtualPath = FS::ToAssetVirtualPath(entry.Key);
-        entry.WriteTime               = WriteTimeOf(m_FileSystem, virtualPath);
+        entry.WriteTime               = m_FileSystem.GetWriteTime(virtualPath);
         const std::optional<std::string> text = m_FileSystem.ReadTextFile(virtualPath);
         if (!text)
         {
@@ -114,7 +104,7 @@ namespace HedgehogEngine
         for (Entry& entry : m_Entries)
         {
             const std::string virtualPath = FS::ToAssetVirtualPath(entry.Key);
-            if (WriteTimeOf(m_FileSystem, virtualPath) == entry.WriteTime)
+            if (m_FileSystem.GetWriteTime(virtualPath) == entry.WriteTime)
                 continue;
             // Load leaves a broken version's last good effect alone and takes its write time, so it
             // is not read again until the next save.

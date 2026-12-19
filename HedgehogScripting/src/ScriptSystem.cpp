@@ -254,13 +254,7 @@ namespace HedgehogScripting
     {
         // The file's write time first, so an edit saved while it compiles is seen next time.
         ScriptClass compiled;
-        if (const auto physical = m_ScriptFiles.ResolvePhysical(scriptPath))
-        {
-            std::error_code error;
-            compiled.WriteTime = std::filesystem::last_write_time(*physical, error);
-            if (!error)
-                compiled.PhysicalPath = *physical;
-        }
+        compiled.WriteTime = m_ScriptFiles.GetWriteTime(scriptPath);
 
         const std::optional<sol::protected_function> chunk =
             LoadScriptFile(m_Lua, m_ScriptFiles, scriptPath, m_Traceback);
