@@ -106,6 +106,7 @@ namespace HA
     };
 
     class AudioClipCache;
+    class AudioFileSystem;
     struct SoundSlot;
 
     // Owns miniaudio's engine, the mixer every sound will play through. An output device that
@@ -155,10 +156,11 @@ namespace HA
         // Starts a sound of clip. An invalid handle when the clip is invalid or the engine is not
         // running.
         HEDGEHOG_AUDIO_API SoundHandle Play(AudioClipId clip, const PlayParams& params);
-        // Starts a sound that streams the file at virtualPath (resolved to its physical file through
-        // files) from disk: miniaudio's resource manager pages through it on its own thread, so nothing
+        // Starts a sound that streams the file at virtualPath, read in pieces through files (any mount,
+        // not only disk): miniaudio's resource manager pages through it on its own thread, so nothing
         // is decoded ahead and no clip is cached; two streams of one file read it twice. For long music.
-        // A path that does not resolve to a file, or a file that cannot be opened, logs one [Audio]
+        // files must outlive the sound (Stop, StopAll or Shutdown closes its reader).
+        // A path that names no file, or a file that cannot be opened, logs one [Audio]
         // error per path and gives an invalid handle. Every other call takes its handle as Play's.
         HEDGEHOG_AUDIO_API SoundHandle PlayStream(const std::string& virtualPath, const FS::FileSystemManager& files,
                                                   const PlayParams& params);
@@ -212,6 +214,7 @@ namespace HA
         std::array<std::unique_ptr<ma_sound>, AUDIO_BUS_COUNT> m_Buses; // one ma_sound_group each
         std::array<float, AUDIO_BUS_COUNT>                     m_BusVolumes   = { 1.0f, 1.0f, 1.0f, 1.0f };
         std::unique_ptr<AudioClipCache>                        m_Clips;
+        std::unique_ptr<AudioFileSystem>                       m_StreamFiles; // the resource manager's VFS
         std::vector<std::unique_ptr<SoundSlot>>                m_Slots; // stable addresses: miniaudio holds them
         std::vector<uint32_t>                                  m_FreeSlots;
         std::unordered_set<std::string>                        m_StreamFailures; // logged once each
