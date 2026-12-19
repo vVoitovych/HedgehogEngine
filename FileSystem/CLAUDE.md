@@ -63,8 +63,8 @@ The `.hpak` format (layout in `Docs/Assets.md`), defined once for both sides; `s
 
 - `PackWriter::Add(path, source)` then `Write(target)`: entries are sorted by `MakePackKey`, so equal input gives
   equal bytes. It writes to `<target>.tmp` and then renames over `target`, so a failure leaves the old archive as it
-  was. A bad path, two paths equal ignoring case, or an unreadable source fails with a log, and so does replacing an
-  archive that any process has open. One writer per target.
+  was. A bad path, two paths equal ignoring case, a file that is also a folder (`a` and `a/b`), or an unreadable
+  source fails with a log, and so does replacing an archive that any process has open. One writer per target.
 - `PackArchive::Open(path)` returns a `shared_ptr<const PackArchive>`, or null with a log. The file is mapped
   read-only and opened without write sharing. Every method is const and safe from any thread. `Find`, `List`, `Read`
   and `OpenReader` log nothing, and a reader keeps its archive alive. A disk error under the mapping is a read error

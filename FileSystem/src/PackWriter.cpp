@@ -114,6 +114,21 @@ namespace FS
                     return false;
                 }
             }
+            // A file is never also a folder: "a" and "a/b" cannot both be entries. Keys between them may
+            // sort ("a-x", "a.txt"), so search for the folder's first key rather than look at neighbours.
+            for (const Pending& file : pending)
+            {
+                const std::string folder = file.Key + '/';
+                const auto        inside = std::lower_bound(
+                    pending.begin(), pending.end(), folder,
+                    [](const Pending& entry, const std::string& key) { return entry.Key < key; });
+                if (inside != pending.end() && inside->Key.starts_with(folder))
+                {
+                    LOGERROR("[Pack] ", label, ": '", file.Path, "' is a file, so '", inside->Path,
+                             "' cannot be inside it.");
+                    return false;
+                }
+            }
 
             std::filesystem::path temporary = target;
             temporary += ".tmp";
