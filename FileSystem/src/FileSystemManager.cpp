@@ -9,14 +9,15 @@ namespace FS
 {
     bool FileSystemManager::Register(std::unique_ptr<FileSystem> fileSystem)
     {
-        const auto& mountPoints = fileSystem->GetMountPoints();
-        if (mountPoints.empty())
+        // Folder and archive mounts alike: an alias is unique across every registered FileSystem.
+        const std::vector<std::string> aliases = fileSystem->GetAliases();
+        if (aliases.empty())
         {
             LOGWARNING("[FileSystemManager] Attempted to register a FileSystem with no mount points.");
             return false;
         }
 
-        for (const auto& [alias, path] : mountPoints)
+        for (const std::string& alias : aliases)
         {
             if (IsAliasTaken(alias))
             {
