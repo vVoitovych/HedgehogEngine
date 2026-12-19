@@ -14,6 +14,7 @@
 #include "EcsSerialization/api/ComponentSerializerRegistry.hpp"
 
 #include "FileSystem/api/FileSystemManager.hpp"
+#include "FileSystem/api/PathUtils.hpp"
 
 #include "Logger/api/Logger.hpp"
 
@@ -49,15 +50,26 @@ namespace HedgehogEngine
     {
     }
 
-    bool SceneManager::LoadScene(const std::string& filePath)
+    bool SceneManager::LoadScene(const std::string& path)
     {
-        const auto virtualPath = m_FileSystem.ToVirtualPath(filePath);
+        // A virtual path is used as it is, so a scene with no file on disk (one in an archive)
+        // loads, but folded the way asset keys are, so every spelling of one file gives one
+        // scene path; a disk path is named by its mount first.
+        const bool                       isVirtual   = FS::ToAssetVirtualPath(path) == path;
+        const std::optional<std::string> virtualPath = isVirtual
+                                                           ? std::optional<std::string>(FS::ToAssetVirtualPath(FS::MakeAssetKey(path)))
+                                                           : m_FileSystem.ToVirtualPath(path);
         if (!virtualPath)
         {
-            LOGERROR("SceneManager::LoadScene: path is not under any registered mount (path: ", filePath, ")");
+            LOGERROR("SceneManager::LoadScene: path is not under any registered mount (path: ", path, ")");
             return false;
         }
 
+        // FindOwner names a mount nothing registered, so a mistyped alias is not reported as a missing file.
+        if (!m_FileSystem.FindOwner(*virtualPath))
+        {
+            return false;
+        }
         if (!m_FileSystem.Exists(*virtualPath))
         {
             LOGERROR("SceneManager::LoadScene: file does not exist (path: ", *virtualPath, ")");
