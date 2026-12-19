@@ -97,7 +97,8 @@ namespace FS
     // Where the engine's shaders live, relative to the engine root (and to a package archive's root).
     inline constexpr const char* SHADERS_DIRECTORY = "HedgehogEngine/HedgehogRenderer/assets/Shaders";
 
-    // Makes archive the package the rest of the process reads from; call it before the engine is built.
+    // Makes archive the package the rest of the process reads from; call it on the main thread before the engine
+    // is built (it is not synchronised, like the root overrides).
     // While it is set, MountEngineFiles mounts from it, and GetEngineRootDirectory and
     // GetProjectRootDirectory give the executable's directory unless overridden (a package needs no
     // Engine.yaml or Project.yaml on disk, and never finds a repository's above it). nullptr clears it.
@@ -108,7 +109,9 @@ namespace FS
 
     // Mounts engine://, project://, assets:// (the project's Assets/) and shaders:// in fileSystem: from the
     // package archive while one is set (engine:// and project:// at its root), else from
-    // GetEngineRootDirectory and GetProjectRootDirectory. False, logged, when any mount fails.
+    // GetEngineRootDirectory and GetProjectRootDirectory. An explicit root override wins over the archive:
+    // SetProjectRootDirectory mounts project:// and assets:// from that folder, SetEngineRootDirectory
+    // engine:// and shaders://. False, logged with the aliases that failed, when any mount fails.
     [[nodiscard]] FILE_SYSTEM_API bool MountEngineFiles(FileSystem& fileSystem);
 
     // Mounts project:// alone, as MountEngineFiles would, for reading the project before the engine exists.

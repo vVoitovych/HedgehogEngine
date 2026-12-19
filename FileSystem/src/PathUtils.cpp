@@ -146,34 +146,40 @@ namespace FS
 
     bool MountEngineFiles(FileSystem& fileSystem)
     {
-        bool mounted = true;
-        if (const std::shared_ptr<const PackArchive> archive = PackageArchive())
+        // A package archive holds the package's folder: the engine's files and the project's at its root. An
+        // explicit root override wins over it, for the mounts as for the root functions.
+        const std::shared_ptr<const PackArchive> archive            = PackageArchive();
+        const bool                               engineFromArchive  = archive && EngineRootOverride().empty();
+        const bool                               projectFromArchive = archive && ProjectRootOverride().empty();
+        const std::filesystem::path              engineRoot         = GetEngineRootDirectory();
+        const std::filesystem::path              projectRoot        = GetProjectRootDirectory();
+
+        std::string failed;
+        const auto  mount = [&](const char* alias, bool fromArchive, const char* prefix,
+                               const std::filesystem::path& folder)
         {
-            // A package archive holds the package's folder: the engine's files and the project's at its root.
-            mounted = fileSystem.RegisterArchive("engine://", archive) && mounted;
-            mounted = fileSystem.RegisterArchive(PROJECT_ALIAS, archive) && mounted;
-            mounted = fileSystem.RegisterArchive(ASSETS_ALIAS, archive, "Assets") && mounted;
-            mounted = fileSystem.RegisterArchive("shaders://", archive, SHADERS_DIRECTORY) && mounted;
-        }
-        else
+            const bool mounted = fromArchive ? fileSystem.RegisterArchive(alias, archive, prefix)
+                                             : fileSystem.RegisterPath(alias, folder);
+            if (!mounted)
+            {
+                failed += failed.empty() ? alias : std::string(", ") + alias;
+            }
+        };
+        mount("engine://", engineFromArchive, "", engineRoot);
+        mount(PROJECT_ALIAS, projectFromArchive, "", projectRoot);
+        mount(ASSETS_ALIAS, projectFromArchive, "Assets", projectRoot / "Assets");
+        mount("shaders://", engineFromArchive, SHADERS_DIRECTORY, engineRoot / SHADERS_DIRECTORY);
+        if (!failed.empty())
         {
-            const std::filesystem::path engineRoot  = GetEngineRootDirectory();
-            const std::filesystem::path projectRoot = GetProjectRootDirectory();
-            mounted = fileSystem.RegisterPath("engine://", engineRoot) && mounted;
-            mounted = fileSystem.RegisterPath(PROJECT_ALIAS, projectRoot) && mounted;
-            mounted = fileSystem.RegisterPath(ASSETS_ALIAS, projectRoot / "Assets") && mounted;
-            mounted = fileSystem.RegisterPath("shaders://", engineRoot / SHADERS_DIRECTORY) && mounted;
+            LOGERROR("[FileSystem] The engine's mounts", failed, "failed; file I/O will be broken.");
         }
-        if (!mounted)
-        {
-            LOGERROR("[FileSystem] One or more of the engine's mounts failed; file I/O will be broken.");
-        }
-        return mounted;
+        return failed.empty();
     }
 
     bool MountProjectFiles(FileSystem& fileSystem)
     {
-        if (const std::shared_ptr<const PackArchive> archive = PackageArchive())
+        const std::shared_ptr<const PackArchive> archive = PackageArchive();
+        if (archive && ProjectRootOverride().empty())
         {
             return fileSystem.RegisterArchive(PROJECT_ALIAS, archive);
         }
