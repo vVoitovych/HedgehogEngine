@@ -16,9 +16,11 @@ namespace
         return a.IsDirectory != b.IsDirectory ? a.IsDirectory : a.Name < b.Name;
     }
 
-    // True when relative names the mount's root: nothing but slashes and "." segments.
-    bool IsRootPath(std::string_view relative)
+    // How many folders deep relative ends once ".", ".." and repeated slashes fold, or -1 when a ".."
+    // leaves the mount. 0 is the mount's root ("Scenes/.." included).
+    int FoldedDepth(std::string_view relative)
     {
+        int    depth = 0;
         size_t start = 0;
         while (start <= relative.size())
         {
@@ -28,20 +30,32 @@ namespace
                 end = relative.size();
             }
             const std::string_view part = relative.substr(start, end - start);
-            if (!part.empty() && part != ".")
+            if (part == "..")
             {
-                return false;
+                if (--depth < 0)
+                {
+                    return -1;
+                }
+            }
+            else if (!part.empty() && part != ".")
+            {
+                ++depth;
             }
             start = end + 1;
         }
-        return true;
+        return depth;
     }
 
     // The key relative names under a mount: "" for its root, nullopt when it is invalid or its ".."
     // leaves the mount.
     std::optional<std::string> RelativeKey(std::string_view relative)
     {
-        if (IsRootPath(relative))
+        const int depth = FoldedDepth(relative);
+        if (depth < 0)
+        {
+            return std::nullopt;
+        }
+        if (depth == 0)
         {
             return std::string{};
         }
@@ -115,6 +129,10 @@ namespace FS
         mount.Archive = std::move(archive);
         mount.Prefix  = *prefixKey;
         const size_t skip = mount.Prefix.empty() ? 0 : mount.Prefix.size() + 1;
+        if (mount.Prefix.empty())
+        {
+            mount.Directories.try_emplace(std::string{}); // the root exists even in an empty archive
+        }
         for (const PackEntry& entry : mount.Archive->List())
         {
             // Entry paths are folded with case kept, so a path and its key have their slashes in the
@@ -318,7 +336,9 @@ namespace FS
         std::optional<std::string> relativeKey;
         if (const ArchiveMount* mount = FindArchive(virtualPath, relativeKey))
         {
-            return relativeKey && (mount->Directories.contains(*relativeKey) || IsFile(virtualPath));
+            return relativeKey
+                && (mount->Directories.contains(*relativeKey)
+                    || (!relativeKey->empty() && mount->Archive->Find(JoinKey(mount->Prefix, *relativeKey))));
         }
 
         auto physPath = Resolve(virtualPath);

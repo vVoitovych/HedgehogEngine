@@ -44,7 +44,8 @@ namespace FS
         // works on it as on a folder; writes fail with a log, and ResolvePhysical and GetWriteTime give
         // nullopt. Paths are found as MakePackKey finds them (ASCII case ignored), and a path whose ".."
         // leaves the mount is not found. False, logged, when alias lacks "://" or is already registered
-        // here (as a folder or an archive), archive is null, or prefix is invalid or holds no file.
+        // here (as a folder or an archive), archive is null, or prefix is invalid or, unless it is the
+        // archive's root, holds no file.
         [[nodiscard]] FILE_SYSTEM_API bool RegisterArchive(const std::string& alias,
                                                            std::shared_ptr<const PackArchive> archive,
                                                            const std::string& prefix = {});

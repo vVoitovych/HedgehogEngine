@@ -40,8 +40,9 @@ when it is registered. `GetMountPoints` and `ToVirtualPath` cover folder mounts 
 - `IsFile(path)` (a regular file, not a folder) and `GetWriteTime(path)` (file or folder; nullopt when missing or the
   mount has no write times) never log, not even for an unknown alias, so they are safe to poll every frame. Hot
   reload (scripts, prefabs, particles, controllers, navmeshes, input actions) polls `GetWriteTime`, and equal
-  nullopts are no change, so on a mount without write times nothing reloads; graphs the render graph library is given
-  by absolute path, and the editor's script declaration cache (`EditorGui` `FindScriptDeclarations`) still use disk write times.
+  nullopts are no change, so on a mount without write times nothing reloads. Disk write times are still used for
+  graphs the render graph library is given by absolute path, and by the editor's script declaration cache
+  (`EditorGui` `FindScriptDeclarations`).
 - `OpenFile(path)` returns a `FileReader` (`api/FileReader.hpp`) for reading in pieces with `Read`, `Seek`, `Tell` and
   `GetSize`, for files too large to read whole (streamed audio). Seeking past the end fails; reading at the end gives 0.
   One reader belongs to one thread; separate readers of a file are independent; opening must not race with

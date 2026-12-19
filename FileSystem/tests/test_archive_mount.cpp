@@ -115,8 +115,12 @@ namespace
         // Listings: folders first, then files, by name, with their case kept.
         const std::vector<DirectoryEntry> root = { { "Audio", true }, { "Scenes", true }, { "readme.txt", false } };
         CHECK(files.ListDirectory("assets://") == root);
+        CHECK(files.ListDirectory("assets://Scenes/..") == root);
+        CHECK(files.ListDirectory("assets://Scenes/Levels/../../") == root);
+        CHECK(files.Exists("assets://Scenes/.."));
         const std::vector<DirectoryEntry> scenes = { { "Levels", true }, { "Main.yaml", false } };
         CHECK(files.ListDirectory("assets://Scenes") == scenes);
+        CHECK(files.ListDirectory("assets://Scenes/Levels/..") == scenes);
         CHECK(files.ListDirectory("assets://Scenes/") == scenes);
         const std::vector<DirectoryEntry> levels = { { "One.yaml", false } };
         CHECK(files.ListDirectory("assets://Scenes/Levels") == levels);
@@ -197,6 +201,42 @@ TEST_CASE("An archive mounted from a folder inside it")
         CHECK(fileSystem.RegisterArchive("b://", fixture.Archive, "./"));
         CHECK(fileSystem.ReadTextFile("b://readme.txt") == "hello");
     }
+}
+
+TEST_CASE("An empty archive mounts at its root as an empty folder")
+{
+    TempDir output;
+    const std::filesystem::path target = output.Path() / "Empty.hpak";
+    REQUIRE(FS::PackWriter{}.Write(target));
+    const std::shared_ptr<const PackArchive> archive = PackArchive::Open(target);
+    REQUIRE(archive);
+
+    FileSystem fileSystem;
+    REQUIRE(fileSystem.RegisterArchive("assets://", archive));
+    CHECK(fileSystem.Exists("assets://"));
+    CHECK(fileSystem.ListDirectory("assets://") == std::vector<DirectoryEntry>{});
+    CHECK_FALSE(fileSystem.Exists("assets://anything"));
+    CHECK_FALSE(fileSystem.RegisterArchive("other://", archive, "Scenes"));
+}
+
+TEST_CASE("Archive folders whose names differ only in case are one folder")
+{
+    TempDir content;
+    TempDir output;
+    FS::PackWriter writer;
+    writer.Add("Scenes/A.yaml", content.WriteFile("a.txt", "a"));
+    writer.Add("scenes/B.yaml", content.WriteFile("b.txt", "b"));
+    const std::filesystem::path target = output.Path() / "Case.hpak";
+    REQUIRE(writer.Write(target));
+
+    FileSystem fileSystem;
+    REQUIRE(fileSystem.RegisterArchive("assets://", PackArchive::Open(target)));
+    // Named as the entry that sorts first by key spells it.
+    CHECK(fileSystem.ListDirectory("assets://") == std::vector<DirectoryEntry>{ { "Scenes", true } });
+    const std::vector<DirectoryEntry> scenes = { { "A.yaml", false }, { "B.yaml", false } };
+    CHECK(fileSystem.ListDirectory("assets://SCENES") == scenes);
+    CHECK(fileSystem.ReadTextFile("assets://scenes/a.yaml") == "a");
+    CHECK(fileSystem.ReadTextFile("assets://Scenes/B.yaml") == "b");
 }
 
 TEST_CASE("RegisterArchive refuses bad aliases, archives and prefixes")
