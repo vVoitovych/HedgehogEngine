@@ -79,6 +79,7 @@ namespace FS
 
         // Lists the directory at virtualPath: folders first, then files, each sorted by name.
         // Returns nullopt for an unrecognised alias or a path that is not an existing directory.
+        // Never throws: an entry whose name is outside the code page is left out, with one warning.
         FILE_SYSTEM_API std::optional<std::vector<DirectoryEntry>>
             ListDirectory(const std::string& virtualPath) const;
 
