@@ -6,6 +6,7 @@
 #include "Logger/api/Logger.hpp"
 
 #include <algorithm>
+#include <cassert>
 #include <cstdint>
 #include <exception>
 #include <fstream>
@@ -44,11 +45,18 @@ namespace FS
         }
 
         // The archive key chunks are sealed with, and the tags of the chunks sealed so far.
-        struct Sealing
+        class Sealing
         {
+        public:
+            Sealing() = default;
+            ~Sealing() { Crypto::Wipe(Key); }
+            Sealing(const Sealing&)            = delete;
+            Sealing& operator=(const Sealing&) = delete;
+            Sealing(Sealing&&)                 = delete;
+            Sealing& operator=(Sealing&&)      = delete;
+
             PackKey                Key{};
             std::vector<std::byte> Tags;
-            ~Sealing() { Crypto::Wipe(Key); }
         };
 
         // Appends source to out, its chunks sealed from firstChunk on when sealing is given; its byte count
@@ -78,7 +86,9 @@ namespace FS
                 }
                 if (sealing)
                 {
-                    // Each read but the last fills the buffer, so one read is one chunk.
+                    // Each read but the last fills the buffer, so one read is one chunk: a short read anywhere
+                    // else would seal two pieces under one nonce.
+                    assert(size % PACK_CHUNK_SIZE == 0 && "a chunk was sealed short of the file's end");
                     const uint64_t                          index  = firstChunk + size / PACK_CHUNK_SIZE;
                     const PackFormat::Nonce                 nonce  = PackFormat::ChunkNonce(index);
                     const std::optional<std::vector<std::byte>> sealed = Crypto::AesGcmEncrypt(

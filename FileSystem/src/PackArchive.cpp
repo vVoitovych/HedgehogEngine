@@ -109,26 +109,37 @@ namespace FS
                 return static_cast<size_t>(count);
             }
 
-            uint64_t done = 0;
-            while (done < count)
+            // The cursor moves only when the whole read succeeds, and nothing thrown leaves the DLL.
+            try
             {
-                const uint64_t index = m_Cursor / PACK_CHUNK_SIZE;
-                if (index != m_ChunkIndex)
+                uint64_t cursor = m_Cursor;
+                uint64_t done   = 0;
+                while (done < count)
                 {
-                    m_ChunkIndex = NO_CHUNK;
-                    if (!m_Archive->DecryptChunk(m_Entry, index, m_Chunk))
+                    const uint64_t index = cursor / PACK_CHUNK_SIZE;
+                    if (index != m_ChunkIndex)
                     {
-                        return std::nullopt;
+                        m_ChunkIndex = NO_CHUNK;
+                        if (!m_Archive->DecryptChunk(m_Entry, index, m_Chunk))
+                        {
+                            return std::nullopt;
+                        }
+                        m_ChunkIndex = index;
                     }
-                    m_ChunkIndex = index;
+                    const uint64_t within = cursor - index * PACK_CHUNK_SIZE;
+                    const uint64_t piece  = std::min<uint64_t>(count - done, m_Chunk.size() - within);
+                    std::memcpy(buffer.data() + done, m_Chunk.data() + within, static_cast<size_t>(piece));
+                    done   += piece;
+                    cursor += piece;
                 }
-                const uint64_t within = m_Cursor - index * PACK_CHUNK_SIZE;
-                const uint64_t piece  = std::min<uint64_t>(count - done, m_Chunk.size() - within);
-                std::memcpy(buffer.data() + done, m_Chunk.data() + within, static_cast<size_t>(piece));
-                done     += piece;
-                m_Cursor += piece;
+                m_Cursor = cursor;
+                return static_cast<size_t>(count);
             }
-            return static_cast<size_t>(count);
+            catch (const std::exception&)
+            {
+                m_ChunkIndex = NO_CHUNK;
+                return std::nullopt; // out of memory
+            }
         }
 
         bool Seek(uint64_t offset) override
@@ -266,6 +277,10 @@ namespace FS
         const uint64_t start  = index * PACK_CHUNK_SIZE;
         const size_t   length = static_cast<size_t>(std::min<uint64_t>(PACK_CHUNK_SIZE, entry.Size - start));
         const uint64_t chunk  = entry.FirstChunk + index;
+        if (chunk >= m_ChunkTags.size() / PACK_TAG_SIZE)
+        {
+            return false; // ParseTable makes this impossible; kept so a later change cannot read past the tags
+        }
 
         std::vector<std::byte> sealed(length + PACK_TAG_SIZE);
         if (!CopyMapped(sealed.data(), m_Mapping->Data + entry.Offset + start, length))

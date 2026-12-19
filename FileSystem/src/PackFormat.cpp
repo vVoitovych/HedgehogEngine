@@ -224,6 +224,11 @@ namespace FS::PackFormat
                 error = "the chunks of '" + entry.Path + "' are not numbered in order";
                 return std::nullopt;
             }
+            if (ChunkCount(entry.Size) > UINT64_MAX - nextChunk)
+            {
+                error = "its chunks cannot be counted";
+                return std::nullopt;
+            }
             nextChunk += ChunkCount(entry.Size);
             result.Entries.push_back(std::move(entry));
         }
@@ -257,9 +262,9 @@ namespace FS::PackFormat
         {
             return std::nullopt;
         }
-        PackKey derived;
-        static_assert(sizeof(derived) == sizeof(*digest));
-        std::memcpy(derived.data(), digest->data(), derived.size());
+        std::optional<PackKey> derived(std::in_place); // built in place: no unwiped copy is left behind
+        static_assert(sizeof(*derived) == sizeof(*digest));
+        std::memcpy(derived->data(), digest->data(), derived->size());
         Crypto::Wipe(*digest);
         return derived;
     }

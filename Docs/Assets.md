@@ -264,3 +264,5 @@ memory-mapped and safe from any thread. All values are little-endian.
   header as associated data, and the table size counts its tag. No path or content is stored in the clear.
 - A wrong key, a key for a plain archive, no key for an encrypted one, or a changed header or table fails `Open` with
   a log. A changed or moved chunk fails the read that reaches it, with a log; the rest of the archive still reads.
+- Encryption hides the content and catches changes to an archive, but not its replacement: any archive sealed with
+  the same key opens in its place (an older build, another package). Signing the table is a separate step.

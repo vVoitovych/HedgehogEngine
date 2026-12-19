@@ -84,7 +84,7 @@ namespace FS
         [[nodiscard]] FILE_SYSTEM_API bool Write(const std::filesystem::path& target, const PackKey& key) const;
 
     private:
-        bool WriteWith(const std::filesystem::path& target, const PackKey* key) const;
+        [[nodiscard]] bool WriteWith(const std::filesystem::path& target, const PackKey* key) const;
 
         std::vector<std::pair<std::string, std::filesystem::path>> m_Files;
     };
@@ -137,7 +137,7 @@ namespace FS
 
         // Decrypts chunk index of entry into out (resized to the chunk). False, logged, when it fails to
         // authenticate or cannot be read.
-        bool DecryptChunk(const PackEntry& entry, uint64_t index, std::vector<std::byte>& out) const;
+        [[nodiscard]] bool DecryptChunk(const PackEntry& entry, uint64_t index, std::vector<std::byte>& out) const;
 
         std::unique_ptr<Mapping>                m_Mapping;
         std::vector<PackEntry>                  m_Entries;

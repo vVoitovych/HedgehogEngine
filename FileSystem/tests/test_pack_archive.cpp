@@ -1,12 +1,15 @@
 #include "doctest/doctest/doctest.h"
 
 #include "FileSystem/api/PackArchive.hpp"
+#include "FileSystem/src/Crypto.hpp"
 #include "Logger/api/Logger.hpp"
 #include "test_helpers.hpp"
 
+#include <array>
 #include <atomic>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <span>
 #include <string>
@@ -591,6 +594,14 @@ TEST_CASE("PackArchive - a changed header, table or data byte, swapped chunks or
         REQUIRE(reader->Seek(2 * FS::PACK_CHUNK_SIZE));
         CHECK_FALSE(reader->Read(piece).has_value());
         CHECK(errors.Take() == 1);
+        CHECK(reader->Tell() == 2 * FS::PACK_CHUNK_SIZE);
+
+        // A read that crosses into the bad chunk fails whole and leaves the cursor where it was.
+        std::vector<std::byte> across(200000);
+        REQUIRE(reader->Seek(65000));
+        CHECK_FALSE(reader->Read(across).has_value());
+        CHECK(errors.Take() == 1);
+        CHECK(reader->Tell() == 65000);
 
         CHECK(archive->Read("Data/Exact.bin").has_value()); // other files still read
         CHECK(errors.Take() == 0);
@@ -620,5 +631,91 @@ TEST_CASE("PackArchive - a changed header, table or data byte, swapped chunks or
         CHECK_FALSE(archive->Read("Data/Exact.bin").has_value());
         CHECK_FALSE(archive->Read("Data/Multi.bin").has_value());
         CHECK(errors.Take() == 2);
+    }
+}
+
+namespace
+{
+    // good, an archive encrypted with MakeKey(), with its table decrypted, changed by change and sealed
+    // again with the right key, its header's table size updated; associatedData changes the header the
+    // table is sealed with (the real one by default).
+    std::string Reseal(const std::string& good, const std::function<void(std::vector<std::byte>&)>& change,
+                       const std::function<void(std::vector<std::byte>&)>& associatedData = {})
+    {
+        const auto bytes = std::as_bytes(std::span(good));
+        uint64_t   tableOffset = 0;
+        std::memcpy(&tableOffset, good.data() + 16, sizeof(tableOffset));
+
+        // The archive's own key and the table nonce, as Docs/Assets.md defines them.
+        const std::string      label = "HPAK archive key";
+        std::vector<std::byte> message(label.size());
+        std::memcpy(message.data(), label.data(), label.size());
+        const auto id = bytes.subspan(FS::PACK_HEADER_SIZE - FS::PACK_ID_SIZE, FS::PACK_ID_SIZE);
+        message.insert(message.end(), id.begin(), id.end());
+        const auto archiveKey = FS::Crypto::HmacSha256(MakeKey(), message);
+        REQUIRE(archiveKey);
+        std::array<std::byte, 12> nonce{};
+        nonce[0] = std::byte{ 1 };
+
+        std::vector<std::byte> header(bytes.begin(), bytes.begin() + FS::PACK_HEADER_SIZE);
+        auto table = FS::Crypto::AesGcmDecrypt(*archiveKey, nonce, header, bytes.subspan(tableOffset));
+        REQUIRE(table);
+        change(*table);
+
+        std::string out = good.substr(0, static_cast<size_t>(tableOffset));
+        Poke<uint64_t>(out, 24, table->size() + FS::PACK_TAG_SIZE);
+        const auto written = std::as_bytes(std::span(out));
+        header.assign(written.begin(), written.begin() + FS::PACK_HEADER_SIZE);
+        if (associatedData)
+        {
+            associatedData(header);
+        }
+        const auto sealed = FS::Crypto::AesGcmEncrypt(*archiveKey, nonce, header, *table);
+        REQUIRE(sealed);
+        out.append(reinterpret_cast<const char*>(sealed->data()), sealed->size());
+        return out;
+    }
+}
+
+TEST_CASE("PackArchive - a table sealed with the right key is still checked, and sealed with its header")
+{
+    PackFixture       fixture(true);
+    const std::string good   = ReadWhole(fixture.Archive);
+    const auto        broken = fixture.Dir.Path() / "Broken.hpak";
+    ErrorCount        errors;
+
+    // The first entry: u16 length, path, then size, offset and first chunk.
+    const auto firstEntry = [](std::vector<std::byte>& table)
+    {
+        uint16_t length = 0;
+        std::memcpy(&length, table.data() + 4, sizeof(length));
+        return size_t{ 4 } + 2 + length;
+    };
+    const auto poke = [](std::vector<std::byte>& table, size_t at, uint64_t value)
+    { std::memcpy(table.data() + at, &value, sizeof(value)); };
+
+    Overwrite(broken, Reseal(good, [](std::vector<std::byte>&) {}));
+    REQUIRE(PackArchive::Open(broken, MakeKey()) != nullptr); // resealed unchanged, it opens
+    CHECK(errors.Take() == 0);
+
+    std::vector<std::pair<std::string, std::string>> cases;
+    cases.emplace_back("chunks out of order", Reseal(good, [&](std::vector<std::byte>& table)
+                                                     { poke(table, firstEntry(table) + 16, 9); }));
+    cases.emplace_back("data outside the data area",
+                       Reseal(good, [&](std::vector<std::byte>& table)
+                              { poke(table, firstEntry(table) + 8, ~uint64_t{ 0 } - 4); }));
+    cases.emplace_back("a tag missing", Reseal(good, [](std::vector<std::byte>& table)
+                                               { table.resize(table.size() - FS::PACK_TAG_SIZE); }));
+    cases.emplace_back("a tag too many", Reseal(good, [](std::vector<std::byte>& table)
+                                                { table.resize(table.size() + FS::PACK_TAG_SIZE); }));
+    cases.emplace_back("sealed with another header", Reseal(good, [](std::vector<std::byte>&) {},
+                                                            [](std::vector<std::byte>& header)
+                                                            { header[12] = std::byte{ 1 }; }));
+    for (const auto& [name, bytes] : cases)
+    {
+        CAPTURE(name);
+        Overwrite(broken, bytes);
+        CHECK(PackArchive::Open(broken, MakeKey()) == nullptr);
+        CHECK(errors.Take() == 1);
     }
 }

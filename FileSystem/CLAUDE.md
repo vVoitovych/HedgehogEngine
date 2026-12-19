@@ -77,7 +77,8 @@ The `.hpak` format (layout in `Docs/Assets.md`), defined once for both sides; `s
   associated data. Open with the wrong key, a key for a plain archive or none for an encrypted one, or of a changed
   header or table, fails with a log; a changed or swapped chunk fails only the read reaching it, logged (the one log
   `Read` and a reader make). A reader decrypts one chunk at a time and holds it. The derived key is wiped with the
-  archive (`Crypto::Wipe`). The plain format and mount tests also run encrypted.
+  archive (`Crypto::Wipe`). The archive and mount tests run plain and encrypted; malformed encrypted tables are
+  tested by resealing them with the test key.
 - `MakePackKey`: backslashes become slashes; `.`, `..` and repeated slashes fold; ASCII letters are lowered. An empty
   path, a rooted one, one holding `:`, or one that leaves the root has no key.
 - Windows only: the mapping uses Win32.
