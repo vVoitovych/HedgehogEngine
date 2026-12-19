@@ -616,8 +616,7 @@ Binaries
 /HedgehogEngine/HedgehogEngine/HedgehogEngine.vcxproj.filters
 /FileSystem/FileSystem.vcxproj
 /FileSystem/FileSystem.vcxproj.filters
-/FileSystem/tests/FileSystemTest.vcxproj
-/FileSystem/tests/FileSystemTest.vcxproj.user
+/FileSystem/tests/FileSystemTest.vcxproj*
 /ContentLoader/tests/ContentLoaderTest.vcxproj*
 /ECS/tests/ECSTest.vcxproj*
 /EcsSerialization/tests/EcsSerializationTest.vcxproj*

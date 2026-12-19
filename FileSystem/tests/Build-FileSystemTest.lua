@@ -3,7 +3,8 @@ project "FileSystemTest"
     language "C++"
     cppdialect "C++20"
 
-    files { "**.hpp", "**.cpp" }
+    -- Crypto is private to FileSystem and not exported, so the test compiles it directly.
+    files { "**.hpp", "**.cpp", "../src/Crypto.hpp", "../src/Crypto.cpp" }
 
     includedirs
     {
@@ -15,7 +16,8 @@ project "FileSystemTest"
     links
     {
         "FileSystem",
-        "Logger"
+        "Logger",
+        "bcrypt"
     }
 
     targetdir (BinariesDir)
