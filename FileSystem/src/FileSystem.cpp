@@ -158,6 +158,45 @@ namespace FS
         return std::filesystem::exists(*physPath);
     }
 
+    bool FileSystem::IsFile(const std::string& virtualPath) const
+    {
+        // Building the disk path throws for a name that is not text of the system's code page; that
+        // is not a file, and no exception may leave the DLL.
+        try
+        {
+            const auto      physPath = Resolve(virtualPath);
+            std::error_code error;
+            return physPath && std::filesystem::is_regular_file(*physPath, error);
+        }
+        catch (const std::exception&)
+        {
+            return false;
+        }
+    }
+
+    std::optional<std::filesystem::file_time_type> FileSystem::GetWriteTime(const std::string& virtualPath) const
+    {
+        try
+        {
+            const auto physPath = Resolve(virtualPath);
+            if (!physPath)
+            {
+                return std::nullopt;
+            }
+            std::error_code error;
+            const auto      writeTime = std::filesystem::last_write_time(*physPath, error);
+            if (error)
+            {
+                return std::nullopt;
+            }
+            return writeTime;
+        }
+        catch (const std::exception&)
+        {
+            return std::nullopt;
+        }
+    }
+
     std::optional<std::vector<DirectoryEntry>> FileSystem::ListDirectory(const std::string& virtualPath) const
     {
         const auto physPath = Resolve(virtualPath);

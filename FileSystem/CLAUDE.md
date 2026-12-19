@@ -28,8 +28,11 @@ The engine mounts `engine://` and `shaders://` (engine files), `project://` (`PR
   slashes folded, `assets://` dropped, other mounts kept, case kept, `..` left as written. Every cache keyed by asset
   (meshes, textures, fonts, materials, controllers, effects, terrains, UI sets) uses it.
 - `ENGINE_CONTENT_PREFIX` is `engine://Content/`, where the engine's own runtime files live.
-- `ListDirectory`: folders first, then files, by name. There is no write-time query: callers that hot-reload use
-  `ResolvePhysical` plus `std::filesystem::last_write_time`.
+- `ListDirectory`: folders first, then files, by name.
+- `IsFile(path)` (a regular file, not a folder) and `GetWriteTime(path)` (file or folder; nullopt when missing or the
+  mount has no write times) never log, not even for an unknown alias, so they are safe to poll every frame. New hot
+  reload code polls `GetWriteTime` and treats nullopt as "never changes"; the older callers still using
+  `ResolvePhysical` plus `last_write_time` move over in HE-547 (and the render graph library in HE-549).
 - `OpenFile(path)` returns a `FileReader` (`api/FileReader.hpp`) for reading in pieces with `Read`, `Seek`, `Tell` and
   `GetSize`, for files too large to read whole (streamed audio). Seeking past the end fails; reading at the end gives 0.
   One reader belongs to one thread; separate readers of a file are independent; opening must not race with
