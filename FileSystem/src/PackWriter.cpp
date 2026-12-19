@@ -5,7 +5,7 @@
 #include "Logger/api/Logger.hpp"
 
 #include <algorithm>
-#include <array>
+#include <cstdint>
 #include <exception>
 #include <fstream>
 #include <limits>
@@ -55,7 +55,7 @@ namespace FS
             {
                 return false;
             }
-            std::array<char, PACK_CHUNK_SIZE> buffer{};
+            std::vector<char> buffer(PACK_CHUNK_SIZE);
             size = 0;
             while (in)
             {
@@ -76,92 +76,118 @@ namespace FS
         m_Files.emplace_back(std::move(archivePath), std::move(source));
     }
 
-    bool PackWriter::Write(const std::filesystem::path& target) const
+    namespace
     {
-        const std::string label = Describe(target);
-
-        std::vector<Pending> pending;
-        pending.reserve(m_Files.size());
-        for (const auto& [archivePath, source] : m_Files)
+        bool WriteArchive(const std::vector<std::pair<std::string, std::filesystem::path>>& files,
+                          const std::filesystem::path& target, const std::string& label)
         {
-            const std::optional<std::string> key = MakePackKey(archivePath);
-            if (!key)
+            if (files.size() > UINT32_MAX)
             {
-                LOGERROR("[Pack] ", label, ": '", archivePath, "' is not a path inside an archive.");
+                LOGERROR("[Pack] ", label, ": more files than an archive holds.");
                 return false;
             }
-            if (key->size() > MAX_PATH_BYTES)
-            {
-                LOGERROR("[Pack] ", label, ": '", archivePath, "' is longer than ", MAX_PATH_BYTES, " bytes.");
-                return false;
-            }
-            pending.push_back({ *key, *PackFormat::FoldPath(archivePath), source });
-        }
-        std::sort(pending.begin(), pending.end(), [](const Pending& a, const Pending& b) { return a.Key < b.Key; });
-        for (size_t i = 1; i < pending.size(); ++i)
-        {
-            if (pending[i].Key == pending[i - 1].Key)
-            {
-                LOGERROR("[Pack] ", label, ": '", pending[i - 1].Path, "' and '", pending[i].Path,
-                         "' name one file (case is ignored).");
-                return false;
-            }
-        }
 
-        std::filesystem::path temporary = target;
-        temporary += ".tmp";
-        std::vector<PackEntry> entries;
-        entries.reserve(pending.size());
-        {
-            std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
-            if (!out)
+            std::vector<Pending> pending;
+            pending.reserve(files.size());
+            for (const auto& [archivePath, source] : files)
             {
-                LOGERROR("[Pack] ", Describe(temporary), " cannot be written.");
-                return false;
-            }
-            bool written = WriteBytes(out, PackFormat::WriteHeader(0, 0)); // replaced once the table is known
-
-            uint64_t offset = PACK_HEADER_SIZE;
-            uint64_t chunk  = 0;
-            for (const Pending& file : pending)
-            {
-                uint64_t size = 0;
-                if (!CopyFile(out, file.Source, size))
+                const std::optional<std::string> key = MakePackKey(archivePath);
+                if (!key)
                 {
-                    out.close();
-                    std::error_code ignored;
-                    std::filesystem::remove(temporary, ignored);
-                    LOGERROR("[Pack] ", label, ": ", Describe(file.Source), " (for '", file.Path, "') cannot be read.");
+                    LOGERROR("[Pack] ", label, ": '", archivePath, "' is not a path inside an archive.");
                     return false;
                 }
-                entries.push_back({ file.Path, size, offset, chunk });
-                offset += size;
-                chunk  += PackFormat::ChunkCount(size);
+                if (key->size() > MAX_PATH_BYTES)
+                {
+                    LOGERROR("[Pack] ", label, ": '", archivePath, "' is longer than ", MAX_PATH_BYTES, " bytes.");
+                    return false;
+                }
+                pending.push_back({ *key, *PackFormat::FoldPath(archivePath), source });
+            }
+            std::sort(pending.begin(), pending.end(), [](const Pending& a, const Pending& b) { return a.Key < b.Key; });
+            for (size_t i = 1; i < pending.size(); ++i)
+            {
+                if (pending[i].Key == pending[i - 1].Key)
+                {
+                    LOGERROR("[Pack] ", label, ": '", pending[i - 1].Path, "' and '", pending[i].Path,
+                             "' name one file (case is ignored).");
+                    return false;
+                }
             }
 
-            const std::vector<std::byte> table = PackFormat::WriteTable(entries);
-            written = written && WriteBytes(out, table);
-            out.seekp(0);
-            written = written && WriteBytes(out, PackFormat::WriteHeader(offset, table.size()));
-            out.close();
-            if (!written || !out)
+            std::filesystem::path temporary = target;
+            temporary += ".tmp";
+            std::vector<PackEntry> entries;
+            entries.reserve(pending.size());
+            {
+                std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
+                if (!out)
+                {
+                    LOGERROR("[Pack] ", Describe(temporary), " cannot be written.");
+                    return false;
+                }
+                bool written = WriteBytes(out, PackFormat::WriteHeader(0, 0)); // replaced once the table is known
+
+                uint64_t offset = PACK_HEADER_SIZE;
+                uint64_t chunk  = 0;
+                for (const Pending& file : pending)
+                {
+                    uint64_t size = 0;
+                    if (!CopyFile(out, file.Source, size))
+                    {
+                        out.close();
+                        std::error_code ignored;
+                        std::filesystem::remove(temporary, ignored);
+                        LOGERROR("[Pack] ", label, ": ", Describe(file.Source), " (for '", file.Path, "') cannot be read.");
+                        return false;
+                    }
+                    entries.push_back({ file.Path, size, offset, chunk });
+                    offset += size;
+                    chunk  += PackFormat::ChunkCount(size);
+                }
+
+                const std::vector<std::byte> table = PackFormat::WriteTable(entries);
+                written = written && WriteBytes(out, table);
+                out.seekp(0);
+                written = written && WriteBytes(out, PackFormat::WriteHeader(offset, table.size()));
+                out.close();
+                if (!written || !out)
+                {
+                    std::error_code ignored;
+                    std::filesystem::remove(temporary, ignored);
+                    LOGERROR("[Pack] ", Describe(temporary), " cannot be written.");
+                    return false;
+                }
+            }
+
+            std::error_code error;
+            std::filesystem::rename(temporary, target, error);
+            if (error)
             {
                 std::error_code ignored;
                 std::filesystem::remove(temporary, ignored);
-                LOGERROR("[Pack] ", Describe(temporary), " cannot be written.");
+                LOGERROR("[Pack] ", label, " cannot be replaced: ", error.message(), ".");
                 return false;
             }
+            return true;
         }
+    }
 
-        std::error_code error;
-        std::filesystem::rename(temporary, target, error);
-        if (error)
+    bool PackWriter::Write(const std::filesystem::path& target) const
+    {
+        const std::string label = Describe(target);
+        try
+        {
+            return WriteArchive(m_Files, target, label);
+        }
+        catch (const std::exception& exception)
         {
             std::error_code ignored;
+            std::filesystem::path temporary = target;
+            temporary += ".tmp";
             std::filesystem::remove(temporary, ignored);
-            LOGERROR("[Pack] ", label, " cannot be replaced: ", error.message(), ".");
+            LOGERROR("[Pack] ", label, " cannot be written: ", exception.what(), ".");
             return false;
         }
-        return true;
     }
 }
