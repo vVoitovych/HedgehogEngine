@@ -208,7 +208,7 @@ TEST_CASE("PackWriter - equal input gives equal bytes, whatever order it was add
     CHECK(replaced->List().size() == 1);
 }
 
-TEST_CASE("PackWriter - a bad path, two paths equal ignoring case, or an unreadable source write nothing")
+TEST_CASE("PackWriter - a bad path, a case clash, a file that is also a folder, or a bad source write nothing")
 {
     TempDir dir;
     const auto source = dir.WriteFile("a.src", "a");
@@ -229,6 +229,22 @@ TEST_CASE("PackWriter - a bad path, two paths equal ignoring case, or an unreada
         writer.Add("../Level.yaml", source);
         CHECK_FALSE(writer.Write(target));
     }
+    SUBCASE("a file that is also a folder, with keys sorting between them")
+    {
+        PackWriter writer;
+        writer.Add("Scenes", source);
+        writer.Add("Scenes-old.yaml", source);
+        writer.Add("Scenes.yaml", source);
+        writer.Add("scenes/Level.yaml", source);
+        CHECK_FALSE(writer.Write(target));
+    }
+    SUBCASE("a file that is also a deeper folder")
+    {
+        PackWriter writer;
+        writer.Add("A/b", source);
+        writer.Add("a/B/c/d.yaml", source);
+        CHECK_FALSE(writer.Write(target));
+    }
     SUBCASE("a missing source")
     {
         PackWriter writer;
@@ -238,6 +254,21 @@ TEST_CASE("PackWriter - a bad path, two paths equal ignoring case, or an unreada
     }
     CHECK(ReadWhole(target) == before);
     CHECK_FALSE(std::filesystem::exists(target.string() + ".tmp"));
+}
+
+TEST_CASE("PackWriter - names that only share a beginning with a file are not inside it")
+{
+    TempDir dir;
+    const auto source = dir.WriteFile("a.src", "a");
+    PackWriter writer;
+    writer.Add("Scenes", source);
+    writer.Add("Scenes.yaml", source);
+    writer.Add("Scenes-old/Level.yaml", source);
+    writer.Add("Scenesx/Level.yaml", source);
+    REQUIRE(writer.Write(dir.Path() / "Game.hpak"));
+    const auto archive = PackArchive::Open(dir.Path() / "Game.hpak");
+    REQUIRE(archive != nullptr);
+    CHECK(archive->List().size() == 4);
 }
 
 TEST_CASE("PackArchive - a truncated, foreign or out-of-range archive fails to open")

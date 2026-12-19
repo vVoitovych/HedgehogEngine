@@ -59,8 +59,9 @@ namespace FS
 
         // Writes the archive to a temporary file beside target, then renames it over target, so a
         // failed write leaves target as it was. False, logged, when a path is invalid, two paths are
-        // equal ignoring case, a source cannot be read, or the file cannot be written: replacing an
-        // archive that any process has open (PackArchive::Open) fails too. One writer per target.
+        // equal ignoring case, a file's path is also another's folder ("a" and "a/b"), a source cannot
+        // be read, or the file cannot be written: replacing an archive that any process has open
+        // (PackArchive::Open) fails too. One writer per target.
         [[nodiscard]] FILE_SYSTEM_API bool Write(const std::filesystem::path& target) const;
 
     private:
