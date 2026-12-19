@@ -6,6 +6,54 @@
 
 #include <algorithm>
 #include <fstream>
+#include <string_view>
+
+namespace
+{
+    // The listing order of ListDirectory: folders first, then files, each by name.
+    bool ListedBefore(const FS::DirectoryEntry& a, const FS::DirectoryEntry& b)
+    {
+        return a.IsDirectory != b.IsDirectory ? a.IsDirectory : a.Name < b.Name;
+    }
+
+    // True when relative names the mount's root: nothing but slashes and "." segments.
+    bool IsRootPath(std::string_view relative)
+    {
+        size_t start = 0;
+        while (start <= relative.size())
+        {
+            size_t end = relative.find_first_of("/\\", start);
+            if (end == std::string_view::npos)
+            {
+                end = relative.size();
+            }
+            const std::string_view part = relative.substr(start, end - start);
+            if (!part.empty() && part != ".")
+            {
+                return false;
+            }
+            start = end + 1;
+        }
+        return true;
+    }
+
+    // The key relative names under a mount: "" for its root, nullopt when it is invalid or its ".."
+    // leaves the mount.
+    std::optional<std::string> RelativeKey(std::string_view relative)
+    {
+        if (IsRootPath(relative))
+        {
+            return std::string{};
+        }
+        return FS::MakePackKey(relative);
+    }
+
+    // The archive key of relativeKey under a mount whose folder is prefix.
+    std::string JoinKey(const std::string& prefix, const std::string& relativeKey)
+    {
+        return prefix.empty() ? relativeKey : prefix + '/' + relativeKey;
+    }
+}
 
 namespace FS
 {
@@ -16,7 +64,7 @@ namespace FS
             LOGWARNING("[FileSystem] Invalid alias '", alias, "': missing '://' separator.");
             return false;
         }
-        if (m_MountPoints.count(alias) > 0)
+        if (OwnsAlias(alias))
         {
             LOGWARNING("[FileSystem] Alias '", alias, "' is already registered.");
             return false;
@@ -38,8 +86,101 @@ namespace FS
         return true;
     }
 
+    bool FileSystem::RegisterArchive(const std::string& alias, std::shared_ptr<const PackArchive> archive,
+                                     const std::string& prefix)
+    {
+        if (alias.find("://") == std::string::npos)
+        {
+            LOGWARNING("[FileSystem] Invalid alias '", alias, "': missing '://' separator.");
+            return false;
+        }
+        if (OwnsAlias(alias))
+        {
+            LOGWARNING("[FileSystem] Alias '", alias, "' is already registered.");
+            return false;
+        }
+        if (!archive)
+        {
+            LOGWARNING("[FileSystem] Alias '", alias, "' cannot mount a null archive.");
+            return false;
+        }
+        const std::optional<std::string> prefixKey = RelativeKey(prefix);
+        if (!prefixKey)
+        {
+            LOGWARNING("[FileSystem] Alias '", alias, "': '", prefix, "' is not a folder inside an archive.");
+            return false;
+        }
+
+        ArchiveMount mount;
+        mount.Archive = std::move(archive);
+        mount.Prefix  = *prefixKey;
+        const size_t skip = mount.Prefix.empty() ? 0 : mount.Prefix.size() + 1;
+        for (const PackEntry& entry : mount.Archive->List())
+        {
+            // Entry paths are folded with case kept, so a path and its key have their slashes in the
+            // same places: the key decides where an entry belongs, the path gives the listed names.
+            const std::optional<std::string> key = MakePackKey(entry.Path);
+            if (!key || key->size() <= skip
+                || (skip != 0 && (key->compare(0, mount.Prefix.size(), mount.Prefix) != 0 || (*key)[skip - 1] != '/')))
+            {
+                continue;
+            }
+            const std::string_view relativeKey  = std::string_view(*key).substr(skip);
+            const std::string_view relativePath = std::string_view(entry.Path).substr(skip);
+
+            std::string folder; // key of the folder being walked, relative to the mount
+            mount.Directories.try_emplace(folder);
+            size_t start = 0;
+            while (true)
+            {
+                const size_t end    = relativeKey.find('/', start);
+                const bool   isFile = end == std::string_view::npos;
+                const size_t stop   = isFile ? relativeKey.size() : end;
+                const std::string name(relativePath.substr(start, stop - start));
+                if (isFile)
+                {
+                    mount.Directories[folder].push_back({ name, false });
+                    break;
+                }
+                const std::string child = std::string(relativeKey.substr(0, stop));
+                if (mount.Directories.try_emplace(child).second)
+                {
+                    mount.Directories[folder].push_back({ name, true });
+                }
+                folder = child;
+                start  = stop + 1;
+            }
+        }
+        if (mount.Directories.empty())
+        {
+            LOGWARNING("[FileSystem] Alias '", alias, "': the archive holds no file under '", prefix, "'.");
+            return false;
+        }
+        for (auto& [folder, entries] : mount.Directories)
+        {
+            std::sort(entries.begin(), entries.end(), ListedBefore);
+        }
+        m_Archives.emplace(alias, std::move(mount));
+        return true;
+    }
+
     std::optional<std::vector<std::byte>> FileSystem::ReadFile(const std::string& virtualPath) const
     {
+        std::optional<std::string> relativeKey;
+        if (const ArchiveMount* mount = FindArchive(virtualPath, relativeKey))
+        {
+            std::optional<std::vector<std::byte>> bytes;
+            if (relativeKey && !relativeKey->empty())
+            {
+                bytes = mount->Archive->Read(JoinKey(mount->Prefix, *relativeKey));
+            }
+            if (!bytes)
+            {
+                LOGWARNING("[FileSystem] File not found or unreadable in its archive: ", virtualPath);
+            }
+            return bytes;
+        }
+
         auto physPath = Resolve(virtualPath);
         if (!physPath)
         {
@@ -95,6 +236,21 @@ namespace FS
 
     std::unique_ptr<FileReader> FileSystem::OpenFile(const std::string& virtualPath) const
     {
+        std::optional<std::string> relativeKey;
+        if (const ArchiveMount* mount = FindArchive(virtualPath, relativeKey))
+        {
+            std::unique_ptr<FileReader> reader;
+            if (relativeKey && !relativeKey->empty())
+            {
+                reader = mount->Archive->OpenReader(JoinKey(mount->Prefix, *relativeKey));
+            }
+            if (!reader)
+            {
+                LOGERROR("[FileSystem] Failed to open '", virtualPath, "' for reading: not in its archive.");
+            }
+            return reader;
+        }
+
         const auto physPath = Resolve(virtualPath);
         if (!physPath)
         {
@@ -114,6 +270,13 @@ namespace FS
     bool FileSystem::WriteFile(const std::string& virtualPath,
                                 const std::vector<std::byte>& data) const
     {
+        std::optional<std::string> relativeKey;
+        if (FindArchive(virtualPath, relativeKey))
+        {
+            LOGERROR("[FileSystem] Cannot write '", virtualPath, "': its mount is a read-only archive.");
+            return false;
+        }
+
         auto physPath = Resolve(virtualPath);
         if (!physPath)
         {
@@ -152,6 +315,12 @@ namespace FS
 
     bool FileSystem::Exists(const std::string& virtualPath) const
     {
+        std::optional<std::string> relativeKey;
+        if (const ArchiveMount* mount = FindArchive(virtualPath, relativeKey))
+        {
+            return relativeKey && (mount->Directories.contains(*relativeKey) || IsFile(virtualPath));
+        }
+
         auto physPath = Resolve(virtualPath);
         if (!physPath)
             return false;
@@ -164,6 +333,12 @@ namespace FS
         // is not a file, and no exception may leave the DLL.
         try
         {
+            std::optional<std::string> relativeKey;
+            if (const ArchiveMount* mount = FindArchive(virtualPath, relativeKey))
+            {
+                return relativeKey && !relativeKey->empty()
+                    && mount->Archive->Find(JoinKey(mount->Prefix, *relativeKey)) != nullptr;
+            }
             const auto      physPath = Resolve(virtualPath);
             std::error_code error;
             return physPath && std::filesystem::is_regular_file(*physPath, error);
@@ -199,6 +374,17 @@ namespace FS
 
     std::optional<std::vector<DirectoryEntry>> FileSystem::ListDirectory(const std::string& virtualPath) const
     {
+        std::optional<std::string> relativeKey;
+        if (const ArchiveMount* mount = FindArchive(virtualPath, relativeKey))
+        {
+            const auto folder = relativeKey ? mount->Directories.find(*relativeKey) : mount->Directories.end();
+            if (folder == mount->Directories.end())
+            {
+                return std::nullopt;
+            }
+            return folder->second;
+        }
+
         const auto physPath = Resolve(virtualPath);
         std::error_code error;
         if (!physPath || !std::filesystem::is_directory(*physPath, error))
@@ -236,10 +422,7 @@ namespace FS
                        "entries whose names are outside the code page; they are not listed.");
         }
 
-        std::sort(entries.begin(), entries.end(), [](const DirectoryEntry& a, const DirectoryEntry& b)
-        {
-            return a.IsDirectory != b.IsDirectory ? a.IsDirectory : a.Name < b.Name;
-        });
+        std::sort(entries.begin(), entries.end(), ListedBefore);
         return entries;
     }
 
@@ -251,7 +434,7 @@ namespace FS
 
     bool FileSystem::OwnsAlias(const std::string& alias) const
     {
-        return m_MountPoints.count(alias) > 0;
+        return m_MountPoints.contains(alias) || m_Archives.contains(alias);
     }
 
     bool FileSystem::OwnsPath(const std::string& virtualPath) const
@@ -259,12 +442,28 @@ namespace FS
         auto parsed = ParseVirtualPath(virtualPath);
         if (!parsed)
             return false;
-        return m_MountPoints.count(parsed->first) > 0;
+        return OwnsAlias(parsed->first);
     }
 
     const std::unordered_map<std::string, std::filesystem::path>& FileSystem:: GetMountPoints() const
     {
         return m_MountPoints;
+    }
+
+    std::vector<std::string> FileSystem::GetAliases() const
+    {
+        std::vector<std::string> aliases;
+        aliases.reserve(m_MountPoints.size() + m_Archives.size());
+        for (const auto& [alias, root] : m_MountPoints)
+        {
+            aliases.push_back(alias);
+        }
+        for (const auto& [alias, mount] : m_Archives)
+        {
+            aliases.push_back(alias);
+        }
+        std::sort(aliases.begin(), aliases.end());
+        return aliases;
     }
 
     std::optional<std::pair<std::string, std::string>> FileSystem::ParseVirtualPath(const std::string& virtualPath)
@@ -290,5 +489,23 @@ namespace FS
             return std::nullopt;
 
         return it->second / parsed->second;
+    }
+
+    const FileSystem::ArchiveMount* FileSystem::FindArchive(const std::string& virtualPath,
+                                                            std::optional<std::string>& relativeKey) const
+    {
+        relativeKey.reset();
+        const auto parsed = ParseVirtualPath(virtualPath);
+        if (!parsed)
+        {
+            return nullptr;
+        }
+        const auto it = m_Archives.find(parsed->first);
+        if (it == m_Archives.end())
+        {
+            return nullptr;
+        }
+        relativeKey = RelativeKey(parsed->second);
+        return &it->second;
     }
 }

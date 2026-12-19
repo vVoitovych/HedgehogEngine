@@ -2,6 +2,7 @@
 
 #include "FileReader.hpp"
 #include "FileSystemApi.hpp"
+#include "PackArchive.hpp"
 
 #include <filesystem>
 #include <memory>
@@ -39,6 +40,15 @@ namespace FS
         FILE_SYSTEM_API bool RegisterPath(const std::string& alias,
                                           const std::filesystem::path& physicalPath);
 
+        // Maps alias to the folder prefix inside archive (empty: its root), read-only. Every query and read
+        // works on it as on a folder; writes fail with a log, and ResolvePhysical and GetWriteTime give
+        // nullopt. Paths are found as MakePackKey finds them (ASCII case ignored), and a path whose ".."
+        // leaves the mount is not found. False, logged, when alias lacks "://" or is already registered
+        // here (as a folder or an archive), archive is null, or prefix is invalid or holds no file.
+        [[nodiscard]] FILE_SYSTEM_API bool RegisterArchive(const std::string& alias,
+                                                           std::shared_ptr<const PackArchive> archive,
+                                                           const std::string& prefix = {});
+
         // Resolves "alias://rel/path" and returns raw file bytes.
         // Returns nullopt and logs on unrecognised alias or file open failure.
         FILE_SYSTEM_API std::optional<std::vector<std::byte>>
@@ -64,8 +74,7 @@ namespace FS
         FILE_SYSTEM_API bool WriteTextFile(const std::string& virtualPath,
                                            const std::string& text) const;
 
-        // Returns true if the file at virtualPath exists on disk.
-        // Returns false for an unrecognised alias or a missing file.
+        // True if a file or folder exists at virtualPath. False for an unrecognised alias or a missing path.
         FILE_SYSTEM_API bool Exists(const std::string& virtualPath) const;
 
         // True if virtualPath names a regular file (not a folder). False for a missing path or
@@ -96,8 +105,12 @@ namespace FS
         // regardless of whether the physical file exists.
         FILE_SYSTEM_API bool OwnsPath(const std::string& virtualPath) const;
 
+        // The folder mounts only: an archive mount has no physical root (see GetAliases).
         FILE_SYSTEM_API const std::unordered_map<std::string, std::filesystem::path>&
             GetMountPoints() const;
+
+        // Every alias registered here, folder and archive mounts alike, sorted.
+        [[nodiscard]] FILE_SYSTEM_API std::vector<std::string> GetAliases() const;
 
     private:
         // Splits "engine://textures/foo.png" into {"engine://", "textures/foo.png"}.
@@ -110,6 +123,20 @@ namespace FS
             Resolve(const std::string& virtualPath) const;
 
     private:
+        struct ArchiveMount
+        {
+            std::shared_ptr<const PackArchive> Archive;
+            std::string                        Prefix; // key of the mounted folder inside Archive, "" for its root
+            // Each folder under the mount (key relative to it, "" for the root) and its listing, sorted
+            // as ListDirectory sorts; built once, since an archive never changes.
+            std::unordered_map<std::string, std::vector<DirectoryEntry>> Directories;
+        };
+
+        // The archive mount owning virtualPath, or nullptr. relativeKey becomes the key the path names
+        // relative to the mount ("" for its root), or nullopt when the path is invalid or leaves the mount.
+        const ArchiveMount* FindArchive(const std::string& virtualPath, std::optional<std::string>& relativeKey) const;
+
         std::unordered_map<std::string, std::filesystem::path> m_MountPoints;
+        std::unordered_map<std::string, ArchiveMount>          m_Archives;
     };
 }

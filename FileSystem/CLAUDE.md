@@ -21,6 +21,13 @@ Virtual file system: mounts (`alias://`) over physical folders, plus the engine'
 The engine mounts `engine://` and `shaders://` (engine files), `project://` (`PROJECT_ALIAS`) and `assets://`
 (`ASSETS_ALIAS`, the project's `Assets/`).
 
+A mount is a folder (`RegisterPath`) or a folder inside a package archive (`RegisterArchive(alias, archive, prefix)`,
+read-only). An alias is unique across both kinds, in one `FileSystem` and across a `FileSystemManager`. On an archive
+mount every read, `Exists`, `IsFile`, `ListDirectory` and `OpenFile` behaves as on a folder (one test runs the same
+checks on both), paths are found as `MakePackKey` finds them, and a path whose `..` leaves the mount is not found;
+writes fail with a log, and `ResolvePhysical` and `GetWriteTime` give nullopt. Its folder listings are built once,
+when it is registered. `GetMountPoints` and `ToVirtualPath` cover folder mounts only; `GetAliases` lists both.
+
 - `ToVirtualPath` names a file by the mount with the **longest** root holding it (ties: the alias sorting first), so a
   file under `Assets/` is always `assets://...`, never `engine://Assets/...` or `project://Assets/...`.
 - `ToAssetVirtualPath(path)`: a path containing `://` is kept, anything else goes under `assets://`.
@@ -33,8 +40,8 @@ The engine mounts `engine://` and `shaders://` (engine files), `project://` (`PR
 - `IsFile(path)` (a regular file, not a folder) and `GetWriteTime(path)` (file or folder; nullopt when missing or the
   mount has no write times) never log, not even for an unknown alias, so they are safe to poll every frame. Hot
   reload (scripts, prefabs, particles, controllers, navmeshes, input actions) polls `GetWriteTime`, and equal
-  nullopts are no change, so on a mount without write times nothing reloads; the render graph library (until HE-549)
-  and the editor's script declaration cache (`EditorGui` `FindScriptDeclarations`) still use disk write times.
+  nullopts are no change, so on a mount without write times nothing reloads; graphs the render graph library is given
+  by absolute path, and the editor's script declaration cache (`EditorGui` `FindScriptDeclarations`) still use disk write times.
 - `OpenFile(path)` returns a `FileReader` (`api/FileReader.hpp`) for reading in pieces with `Read`, `Seek`, `Tell` and
   `GetSize`, for files too large to read whole (streamed audio). Seeking past the end fails; reading at the end gives 0.
   One reader belongs to one thread; separate readers of a file are independent; opening must not race with
