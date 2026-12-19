@@ -73,9 +73,10 @@ until its write time changes. Hot reload polls at most once a second (`ReloadCha
 ## Scenes, saves, prefabs, requests
 
 - `SceneManager`: load and save, `CaptureSnapshot`/`RestoreSnapshot` (restore replaces the whole tree with entities
-  under their captured ids), `LoadSceneFromDocument`. `LoadScene` takes a virtual path (anything holding `://`, folded like an asset key)
-  without a disk round trip, so a scene with no file on disk loads, or a disk path under a mount; `GetScenePath()`
-  is one virtual path per file either way.
+  under their captured ids), `LoadSceneFromDocument`. `LoadScene` takes a virtual path (anything holding `://`,
+  folded like an asset key) without a disk round trip, so a scene with no file on disk loads, or a disk path under a
+  mount. `GetScenePath()` is the folded virtual path the scene was loaded by: a disk path takes its longest mount, a
+  virtual path keeps its own (`project://Assets/...` stays so). The runtime and scene requests load by virtual path.
 - Save games (`api/Save/SaveGameManager.hpp`): sections registered by other modules (`RegisterSection`), so the engine
   never depends on what is above it. `RequestSave`/`RequestLoad` are processed at the **end of the frame's gameplay**
   (`SaveRequestSystem`), saves first then the last load, so a load never runs under a script. Migrations run on the
