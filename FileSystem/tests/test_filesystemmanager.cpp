@@ -553,6 +553,40 @@ TEST_CASE("FileSystemManager::ListDirectory - a file, a missing folder or an unk
     CHECK_FALSE(manager.ListDirectory("unknown://").has_value());
 }
 
+TEST_CASE("FileSystemManager::ListDirectory - names outside the code page do not throw, and the rest are listed")
+{
+    TempDir tmp;
+    tmp.WriteFile("b.txt", "b");
+    tmp.MakeSubdir("Alpha");
+    // Cyrillic, CJK and an emoji: CP1252 holds none of them and only a UTF-8 code page holds the emoji,
+    // so which ones list depends on the machine. That nothing throws and the rest list does not.
+    for (const wchar_t* name : { L"\u041C\u0443\u0437\u044B\u043A\u0430.txt", L"\u4E2D\u6587.txt", L"\U0001F600.txt" })
+    {
+        std::ofstream(tmp.Path() / name, std::ios::binary) << "x";
+        REQUIRE(std::filesystem::exists(tmp.Path() / name));
+    }
+    tmp.WriteFile("a.txt", "a");
+
+    FS::FileSystemManager manager;
+    REQUIRE(manager.Register(MakeFS("assets://", tmp.Path())));
+
+    std::optional<std::vector<FS::DirectoryEntry>> entries;
+    CHECK_NOTHROW(entries = manager.ListDirectory("assets://"));
+    REQUIRE(entries.has_value());
+    CHECK(entries->size() >= 3u);
+    CHECK(entries->size() <= 6u);
+    std::vector<FS::DirectoryEntry> ascii;
+    for (const FS::DirectoryEntry& entry : *entries)
+    {
+        if (entry.Name == "Alpha" || entry.Name == "a.txt" || entry.Name == "b.txt")
+        {
+            ascii.push_back(entry);
+        }
+    }
+    const std::vector<FS::DirectoryEntry> expected = { { "Alpha", true }, { "a.txt", false }, { "b.txt", false } };
+    CHECK(ascii == expected);
+}
+
 // ---------------------------------------------------------------------------
 // FileSystemManager::ToVirtualPath with nested mounts
 // ---------------------------------------------------------------------------

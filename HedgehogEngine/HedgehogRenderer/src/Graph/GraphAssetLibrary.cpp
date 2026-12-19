@@ -212,6 +212,7 @@ namespace Renderer
 
     bool GraphAssetLibrary::Load(const std::string& name, Entry& entry) const
     {
+        // entry.File converts: every Register caller built it from a string, or converted it first.
         const std::string source = entry.Files ? entry.VirtualPath : entry.File.string();
         const std::string label  = "graph '" + name + "' (" + source + ")";
         const char* const fallback = entry.KnownGood ? "; keeping the last known-good version"

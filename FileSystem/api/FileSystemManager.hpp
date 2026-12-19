@@ -64,6 +64,7 @@ namespace FS
 
         // Lists the directory at virtualPath through whichever FileSystem owns it: folders
         // first, then files, each sorted by name. nullopt when it is not an existing directory.
+        // Never throws: an entry whose name is outside the code page is left out, with one warning.
         FILE_SYSTEM_API std::optional<std::vector<DirectoryEntry>>
             ListDirectory(const std::string& virtualPath) const;
 

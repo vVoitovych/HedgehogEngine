@@ -489,6 +489,23 @@ TEST_CASE("A graph directory registers every .graph file under its stem, in sort
         CHECK(library.Find("broken") == nullptr);
         CHECK_FALSE(library.GetLastError("broken").empty());
     }
+    SUBCASE("a graph named outside the code page is skipped, not thrown")
+    {
+        TempDir dir;
+        dir.WriteFile("a.graph", SMALL_GRAPH);
+        const std::filesystem::path emoji = dir.Path() / L"\U0001F600.graph";
+        std::ofstream(emoji, std::ios::binary) << SMALL_GRAPH;
+        REQUIRE(std::filesystem::exists(emoji));
+
+        const auto mounted    = MountOver(dir.Path(), "graphs://");
+        bool       registered = false;
+        CHECK_NOTHROW(registered = library.RegisterMountedDirectory("graphs://", *mounted));
+        CHECK(registered);
+        // A UTF-8 code page can spell the emoji, so the graph may register too; "a" always does.
+        const std::vector<std::string> names = library.GetNames();
+        CHECK(std::find(names.begin(), names.end(), "a") != names.end());
+        CHECK(names.size() <= 2u);
+    }
     SUBCASE("a missing directory registers nothing")
     {
         const auto mounted = MountOver(HH_GRAPH_ASSET_DIR, "graphs://");
