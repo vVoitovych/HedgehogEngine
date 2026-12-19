@@ -28,7 +28,8 @@ The engine mounts `engine://` and `shaders://` (engine files), `project://` (`PR
   slashes folded, `assets://` dropped, other mounts kept, case kept, `..` left as written. Every cache keyed by asset
   (meshes, textures, fonts, materials, controllers, effects, terrains, UI sets) uses it.
 - `ENGINE_CONTENT_PREFIX` is `engine://Content/`, where the engine's own runtime files live.
-- `ListDirectory`: folders first, then files, by name.
+- `ListDirectory`: folders first, then files, by name. Never throws: an entry named outside the code page is left
+  out, with one warning naming the folder.
 - `IsFile(path)` (a regular file, not a folder) and `GetWriteTime(path)` (file or folder; nullopt when missing or the
   mount has no write times) never log, not even for an unknown alias, so they are safe to poll every frame. New hot
   reload code polls `GetWriteTime` and treats nullopt as "never changes"; the older callers still using

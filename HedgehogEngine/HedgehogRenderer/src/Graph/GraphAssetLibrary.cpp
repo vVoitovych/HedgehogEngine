@@ -115,21 +115,48 @@ namespace Renderer
 
     std::vector<std::string> GraphAssetLibrary::RegisterNewDirectoryFiles()
     {
+        // The non-throwing iterator calls, and each name converted on its own: a file named outside the
+        // code page is skipped (a graph is known by an ASCII name) rather than throwing out of a frame.
         std::vector<std::string> loaded;
-        std::error_code error;
-        for (const auto& item : std::filesystem::directory_iterator(m_Directory, error))
+        std::error_code          error;
+        size_t                   skipped = 0;
+        std::filesystem::directory_iterator item(m_Directory, error);
+        for (; !error && item != std::filesystem::directory_iterator(); item.increment(error))
         {
-            const std::filesystem::path& file = item.path();
-            if (!item.is_regular_file(error) || file.extension() != GRAPH_EXTENSION)
+            const std::filesystem::path& file = item->path();
+            std::error_code              typeError;
+            if (!item->is_regular_file(typeError) || file.extension() != GRAPH_EXTENSION)
+            {
                 continue;
-            const std::string name = file.stem().string();
+            }
+            std::string name;
+            std::string source;
+            try
+            {
+                name   = file.stem().string();
+                source = file.string();
+            }
+            catch (const std::system_error&)
+            {
+                ++skipped;
+                continue;
+            }
             if (m_Entries.contains(name))
+            {
                 continue;
+            }
             if (Register(name, file))
             {
-                LOGINFO("Registered graph '", name, "' from ", file.string());
+                LOGINFO("Registered graph '", name, "' from ", source);
                 loaded.push_back(name);
             }
+        }
+        if (skipped != 0)
+        {
+            const std::u8string folder = m_Directory.u8string(); // UTF-8 never fails to convert
+            LOGWARNING("[RenderGraph]", skipped, "graph files in",
+                       std::string(reinterpret_cast<const char*>(folder.data()), folder.size()),
+                       "are named outside the code page and are skipped.");
         }
         return loaded;
     }
@@ -268,6 +295,7 @@ namespace Renderer
 
     bool GraphAssetLibrary::Load(const std::string& name, Entry& entry) const
     {
+        // entry.File converts: every Register caller built it from a string, or converted it first.
         const std::string source = entry.Files ? entry.VirtualPath : entry.File.string();
         const std::string label  = "graph '" + name + "' (" + source + ")";
         const char* const fallback = entry.KnownGood ? "; keeping the last known-good version"

@@ -184,11 +184,37 @@ namespace FS
         if (!physPath || !std::filesystem::is_directory(*physPath, error))
             return std::nullopt;
 
+        // The non-throwing iterator calls, and each name converted on its own: one name outside the
+        // code page skips that entry rather than throwing out of the DLL.
         std::vector<DirectoryEntry> entries;
-        for (const auto& item : std::filesystem::directory_iterator(*physPath, error))
-            entries.push_back({ item.path().filename().string(), item.is_directory(error) });
+        size_t                      skipped = 0;
+        std::filesystem::directory_iterator item(*physPath, error);
+        for (; !error && item != std::filesystem::directory_iterator(); item.increment(error))
+        {
+            std::error_code typeError;
+            const bool      isDirectory = item->is_directory(typeError); // an unknown type lists as a file
+            std::string     name;
+            try
+            {
+                name = item->path().filename().string();
+            }
+            catch (const std::system_error&)
+            {
+                ++skipped;
+                continue;
+            }
+            entries.push_back({ std::move(name), isDirectory });
+        }
         if (error)
+        {
+            LOGWARNING("[FileSystem] Listing", virtualPath, "failed:", error.message());
             return std::nullopt;
+        }
+        if (skipped != 0)
+        {
+            LOGWARNING("[FileSystem]", virtualPath, "holds", skipped,
+                       "entries whose names are outside the code page; they are not listed.");
+        }
 
         std::sort(entries.begin(), entries.end(), [](const DirectoryEntry& a, const DirectoryEntry& b)
         {
