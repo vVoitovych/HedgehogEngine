@@ -43,7 +43,8 @@ namespace
         TempDir                            Output;
         std::shared_ptr<const PackArchive> Archive;
 
-        MountFixture()
+        // The archive is encrypted with a fixed key when encrypted is set.
+        explicit MountFixture(bool encrypted = false)
         {
             const std::array<std::pair<const char*, std::string>, 4> files = { {
                 { "readme.txt", "hello" },
@@ -57,8 +58,10 @@ namespace
                 writer.Add(path, Content.WriteFile(path, content));
             }
             const std::filesystem::path target = Output.Path() / "Game.hpak";
-            REQUIRE(writer.Write(target));
-            Archive = PackArchive::Open(target);
+            FS::PackKey key{};
+            key.fill(std::byte{ 0x5A });
+            REQUIRE(encrypted ? writer.Write(target, key) : writer.Write(target));
+            Archive = encrypted ? PackArchive::Open(target, key) : PackArchive::Open(target);
             REQUIRE(Archive);
         }
 
@@ -151,6 +154,11 @@ TEST_CASE("A folder and its archive answer the same reads, queries, listings and
     SUBCASE("archive")
     {
         CheckMountedContent(*fixture.MountArchive());
+    }
+    SUBCASE("encrypted archive")
+    {
+        const MountFixture encrypted(true);
+        CheckMountedContent(*encrypted.MountArchive());
     }
 }
 

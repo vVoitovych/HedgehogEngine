@@ -1,5 +1,6 @@
 #include "FileSystem/api/PackArchive.hpp"
 
+#include "Crypto.hpp"
 #include "PackFormat.hpp"
 
 #include "Logger/api/Logger.hpp"
@@ -82,23 +83,25 @@ namespace FS
         }
     }
 
-    namespace
+    // A FileReader over one entry's bytes in a mapped archive, which it keeps alive. An encrypted
+    // entry is read through one decrypted chunk at a time.
+    class PackArchive::EntryReader final : public FileReader
     {
-        // A FileReader over one entry's bytes in a mapped archive, which it keeps alive.
-        class PackFileReader final : public FileReader
+    public:
+        EntryReader(std::shared_ptr<const PackArchive> archive, const PackEntry& entry)
+            : m_Archive(std::move(archive))
+            , m_Entry(entry)
         {
-        public:
-            PackFileReader(std::shared_ptr<const PackArchive> archive, const std::byte* data, uint64_t size)
-                : m_Archive(std::move(archive))
-                , m_Data(data)
-                , m_Size(size)
-            {
-            }
+        }
 
-            std::optional<size_t> Read(std::span<std::byte> buffer) override
+        std::optional<size_t> Read(std::span<std::byte> buffer) override
+        {
+            const uint64_t count = std::min<uint64_t>(buffer.size(), m_Entry.Size - m_Cursor);
+            if (!m_Archive->m_Encrypted)
             {
-                const uint64_t count = std::min<uint64_t>(buffer.size(), m_Size - m_Cursor);
-                if (count != 0 && !CopyMapped(buffer.data(), m_Data + m_Cursor, static_cast<size_t>(count)))
+                if (count != 0 &&
+                    !CopyMapped(buffer.data(), m_Archive->m_Mapping->Data + m_Entry.Offset + m_Cursor,
+                                static_cast<size_t>(count)))
                 {
                     return std::nullopt;
                 }
@@ -106,36 +109,72 @@ namespace FS
                 return static_cast<size_t>(count);
             }
 
-            bool Seek(uint64_t offset) override
+            uint64_t done = 0;
+            while (done < count)
             {
-                if (offset > m_Size)
+                const uint64_t index = m_Cursor / PACK_CHUNK_SIZE;
+                if (index != m_ChunkIndex)
                 {
-                    return false;
+                    m_ChunkIndex = NO_CHUNK;
+                    if (!m_Archive->DecryptChunk(m_Entry, index, m_Chunk))
+                    {
+                        return std::nullopt;
+                    }
+                    m_ChunkIndex = index;
                 }
-                m_Cursor = offset;
-                return true;
+                const uint64_t within = m_Cursor - index * PACK_CHUNK_SIZE;
+                const uint64_t piece  = std::min<uint64_t>(count - done, m_Chunk.size() - within);
+                std::memcpy(buffer.data() + done, m_Chunk.data() + within, static_cast<size_t>(piece));
+                done     += piece;
+                m_Cursor += piece;
             }
+            return static_cast<size_t>(count);
+        }
 
-            uint64_t Tell() const override { return m_Cursor; }
-            uint64_t GetSize() const override { return m_Size; }
+        bool Seek(uint64_t offset) override
+        {
+            if (offset > m_Entry.Size)
+            {
+                return false;
+            }
+            m_Cursor = offset;
+            return true;
+        }
 
-        private:
-            std::shared_ptr<const PackArchive> m_Archive;
-            const std::byte*                   m_Data   = nullptr;
-            uint64_t                           m_Size   = 0;
-            uint64_t                           m_Cursor = 0;
-        };
+        uint64_t Tell() const override { return m_Cursor; }
+        uint64_t GetSize() const override { return m_Entry.Size; }
 
-    }
+    private:
+        static constexpr uint64_t NO_CHUNK = ~uint64_t{ 0 };
+
+        std::shared_ptr<const PackArchive> m_Archive;
+        const PackEntry&                   m_Entry; // owned by m_Archive
+        uint64_t                           m_Cursor     = 0;
+        uint64_t                           m_ChunkIndex = NO_CHUNK;
+        std::vector<std::byte>             m_Chunk; // the decrypted chunk m_ChunkIndex
+    };
 
     PackArchive::PackArchive(std::unique_ptr<Mapping> mapping)
         : m_Mapping(std::move(mapping))
     {
     }
 
-    PackArchive::~PackArchive() = default;
+    PackArchive::~PackArchive()
+    {
+        Crypto::Wipe(m_ArchiveKey);
+    }
 
     std::shared_ptr<const PackArchive> PackArchive::Open(const std::filesystem::path& path)
+    {
+        return OpenWith(path, nullptr);
+    }
+
+    std::shared_ptr<const PackArchive> PackArchive::Open(const std::filesystem::path& path, const PackKey& key)
+    {
+        return OpenWith(path, &key);
+    }
+
+    std::shared_ptr<const PackArchive> PackArchive::OpenWith(const std::filesystem::path& path, const PackKey* key)
     {
         std::string label;
         try
@@ -155,21 +194,64 @@ namespace FS
             return nullptr;
         }
 
-        const std::span<const std::byte>    bytes(mapping->Data, static_cast<size_t>(mapping->Size));
-        std::optional<std::vector<PackEntry>> entries = PackFormat::ParseArchive(bytes, error);
-        if (!entries)
+        const std::span<const std::byte>        bytes(mapping->Data, static_cast<size_t>(mapping->Size));
+        const std::optional<PackFormat::Header> header = PackFormat::ParseHeader(bytes, error);
+        if (!header)
+        {
+            LOGERROR("[Pack] ", label, " is not a valid archive: ", error, ".");
+            return nullptr;
+        }
+        const bool encrypted = (header->Flags & PACK_FLAG_ENCRYPTED) != 0;
+        if (encrypted != (key != nullptr))
+        {
+            LOGERROR("[Pack] ", label,
+                     encrypted ? " is encrypted, and no key was given." : " is not encrypted, but a key was given.");
+            return nullptr;
+        }
+
+        std::shared_ptr<PackArchive> archive(new PackArchive(std::move(mapping)));
+        const std::span<const std::byte> sealedTable = bytes.subspan(static_cast<size_t>(header->TableOffset));
+        std::optional<PackFormat::Table> table;
+        if (encrypted)
+        {
+            std::optional<PackKey> archiveKey = PackFormat::DeriveArchiveKey(*key, header->Id);
+            if (!archiveKey)
+            {
+                LOGERROR("[Pack] ", label, " cannot be opened: no archive key could be made.");
+                return nullptr;
+            }
+            archive->m_Encrypted  = true;
+            archive->m_ArchiveKey = *archiveKey;
+            Crypto::Wipe(*archiveKey);
+
+            // A wrong key, or a change to the header or the table, fails here.
+            const std::optional<std::vector<std::byte>> plain = Crypto::AesGcmDecrypt(
+                archive->m_ArchiveKey, PackFormat::TableNonce(), bytes.first(PACK_HEADER_SIZE), sealedTable);
+            if (!plain)
+            {
+                LOGERROR("[Pack] ", label,
+                         " cannot be opened: its table fails to authenticate (a wrong key, or a changed archive).");
+                return nullptr;
+            }
+            table = PackFormat::ParseTable(*plain, header->TableOffset, true, error);
+        }
+        else
+        {
+            table = PackFormat::ParseTable(sealedTable, header->TableOffset, false, error);
+        }
+        if (!table)
         {
             LOGERROR("[Pack] ", label, " is not a valid archive: ", error, ".");
             return nullptr;
         }
 
-        std::shared_ptr<PackArchive> archive(new PackArchive(std::move(mapping)));
-        archive->m_Entries = std::move(*entries);
+        archive->m_Entries   = std::move(table->Entries);
+        archive->m_ChunkTags = std::move(table->ChunkTags);
         archive->m_Index.reserve(archive->m_Entries.size());
         for (size_t i = 0; i < archive->m_Entries.size(); ++i)
         {
-            const std::optional<std::string> key = MakePackKey(archive->m_Entries[i].Path);
-            if (!key || !archive->m_Index.emplace(*key, i).second)
+            const std::optional<std::string> entryKey = MakePackKey(archive->m_Entries[i].Path);
+            if (!entryKey || !archive->m_Index.emplace(*entryKey, i).second)
             {
                 LOGERROR("[Pack] ", label, " is not a valid archive: entry '", archive->m_Entries[i].Path,
                          "' is invalid or repeated.");
@@ -177,6 +259,31 @@ namespace FS
             }
         }
         return archive;
+    }
+
+    bool PackArchive::DecryptChunk(const PackEntry& entry, uint64_t index, std::vector<std::byte>& out) const
+    {
+        const uint64_t start  = index * PACK_CHUNK_SIZE;
+        const size_t   length = static_cast<size_t>(std::min<uint64_t>(PACK_CHUNK_SIZE, entry.Size - start));
+        const uint64_t chunk  = entry.FirstChunk + index;
+
+        std::vector<std::byte> sealed(length + PACK_TAG_SIZE);
+        if (!CopyMapped(sealed.data(), m_Mapping->Data + entry.Offset + start, length))
+        {
+            return false; // a disk error, not a changed archive
+        }
+        std::memcpy(sealed.data() + length, m_ChunkTags.data() + chunk * PACK_TAG_SIZE, PACK_TAG_SIZE);
+
+        // A changed byte, or a chunk moved from elsewhere (its nonce is its index), fails here.
+        std::optional<std::vector<std::byte>> plain =
+            Crypto::AesGcmDecrypt(m_ArchiveKey, PackFormat::ChunkNonce(chunk), {}, sealed);
+        if (!plain)
+        {
+            LOGERROR("[Pack] Chunk ", index, " of '", entry.Path, "' fails to authenticate: the archive was changed.");
+            return false;
+        }
+        out = std::move(*plain);
+        return true;
     }
 
     const PackEntry* PackArchive::Find(std::string_view path) const
@@ -205,9 +312,22 @@ namespace FS
         try
         {
             std::vector<std::byte> bytes(static_cast<size_t>(entry->Size));
-            if (!CopyMapped(bytes.data(), m_Mapping->Data + entry->Offset, bytes.size()))
+            if (!m_Encrypted)
             {
-                return std::nullopt;
+                if (!CopyMapped(bytes.data(), m_Mapping->Data + entry->Offset, bytes.size()))
+                {
+                    return std::nullopt;
+                }
+                return bytes;
+            }
+            std::vector<std::byte> chunk;
+            for (uint64_t index = 0; index < PackFormat::ChunkCount(entry->Size); ++index)
+            {
+                if (!DecryptChunk(*entry, index, chunk))
+                {
+                    return std::nullopt;
+                }
+                std::memcpy(bytes.data() + index * PACK_CHUNK_SIZE, chunk.data(), chunk.size());
             }
             return bytes;
         }
@@ -224,7 +344,7 @@ namespace FS
         {
             return nullptr;
         }
-        return std::make_unique<PackFileReader>(shared_from_this(), m_Mapping->Data + entry->Offset, entry->Size);
+        return std::make_unique<EntryReader>(shared_from_this(), *entry);
     }
 
     namespace

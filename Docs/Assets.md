@@ -244,15 +244,23 @@ memory-mapped and safe from any thread. All values are little-endian.
 
 | Part | Contents |
 |------|----------|
-| Header (32 bytes) | magic `HPAK`, u32 version (1), u32 flags (none defined; any set is refused), u32 reserved, u64 table offset, u64 table size |
-| Data | each file's bytes, back to back from byte 32, in table order |
-| Table | u32 count; per file: u16 path length, UTF-8 path, u64 size, u64 data offset, u64 first chunk |
+| Header (48 bytes) | magic `HPAK`, u32 version (2), u32 flags (bit 0: encrypted; any other is refused), u32 reserved, u64 table offset, u64 table size, 16-byte archive ID (zero when plain) |
+| Data | each file's bytes, back to back from byte 48, in table order |
+| Table | u32 count; per file: u16 path length, UTF-8 path, u64 size, u64 data offset, u64 first chunk; when encrypted, then a 16-byte tag per chunk |
 
 - Paths inside the archive are relative, use forward slashes and are folded (`.`, `..`, repeated slashes). Lookup
   ignores ASCII case. Two paths that differ only in case cannot both be written. A file's path cannot also be
   another file's folder (`a` and `a/b`).
-- Files are sorted by their lowered path, so the same input always gives the same bytes.
+- Files are sorted by their lowered path, so the same input always gives the same bytes in a plain archive.
 - Data is read in 64 KiB chunks from each file's offset. Chunks are numbered across the whole archive, so each chunk
   has an index of its own.
 - A reader accepts only its own version, because packages are always rebuilt whole. Every offset and size is checked
   against the file before use.
+- An encrypted archive (`PackWriter::Write(target, key)`, `PackArchive::Open(path, key)`, a 256-bit `PackKey`) uses
+  AES-256-GCM through Windows CNG. Each write draws a random archive ID, and the archive's own key is
+  HMAC-SHA256(key, "HPAK archive key" + ID), so the nonces can be counters and never repeat under one key. Each chunk
+  is sealed alone (nonce: u32 0, u64 chunk index), its ciphertext as long as the plaintext and its tag in the table, so
+  reading or seeking decrypts only the chunks it touches. The table is sealed whole (nonce: u32 1, u64 0) with the
+  header as associated data, and the table size counts its tag. No path or content is stored in the clear.
+- A wrong key, a key for a plain archive, no key for an encrypted one, or a changed header or table fails `Open` with
+  a log. A changed or moved chunk fails the read that reaches it, with a log; the rest of the archive still reads.

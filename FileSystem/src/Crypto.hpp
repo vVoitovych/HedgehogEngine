@@ -31,6 +31,9 @@ namespace FS::Crypto
         std::vector<std::byte> PublicKey;  // ECDSA_PUBLIC_SIZE bytes
     };
 
+    // Zeroes bytes in a way the compiler cannot drop (key material about to be freed).
+    void Wipe(std::span<std::byte> bytes);
+
     // Fills out from the system's cryptographic random generator.
     [[nodiscard]] bool RandomBytes(std::span<std::byte> out);
 

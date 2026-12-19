@@ -3,6 +3,7 @@
 #include "FileSystemApi.hpp"
 #include "FileReader.hpp"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -19,20 +20,34 @@ namespace FS
     // The .hpak package archive: one file holding a package's content, the one definition of its
     // format for the writer (the Cooker) and the reader (a packaged game). Little-endian:
     //
-    //   header  32 bytes: magic "HPAK", u32 version, u32 flags, u32 reserved (0),
-    //                     u64 table offset, u64 table size
+    //   header  48 bytes: magic "HPAK", u32 version, u32 flags, u32 reserved (0),
+    //                     u64 table offset, u64 table size, 16-byte archive ID
     //   data    each file's bytes, back to back from offset PACK_HEADER_SIZE, in entry order
     //   table   u32 count, then per entry: u16 path length, path (UTF-8), u64 size, u64 data
-    //           offset, u64 first chunk
+    //           offset, u64 first chunk; when encrypted, then one 16-byte tag per chunk
     //
     // A file's data is read in PACK_CHUNK_SIZE chunks from its offset; chunks are numbered across
     // the whole archive in entry order (an empty file has none), so each has an index of its own.
-    // A reader accepts only PACK_VERSION: packages are always rebuilt whole. No flag is defined yet,
-    // and an archive with any flag set is refused.
-    inline constexpr char     PACK_MAGIC[4]    = { 'H', 'P', 'A', 'K' };
-    inline constexpr uint32_t PACK_VERSION     = 1;
-    inline constexpr uint64_t PACK_HEADER_SIZE = 32;
-    inline constexpr uint64_t PACK_CHUNK_SIZE  = 64 * 1024;
+    // A reader accepts only PACK_VERSION: packages are always rebuilt whole. The one flag is
+    // PACK_FLAG_ENCRYPTED; an archive with any other flag set is refused.
+    //
+    // Encrypted (a PackKey given): the archive ID is random, and the archive's own key is
+    // HMAC-SHA256(key, "HPAK archive key" + ID), so nonces can be counters without ever repeating
+    // under one key. Each chunk is sealed alone with AES-256-GCM (nonce: u32 0, u64 chunk index), its
+    // ciphertext as long as its plaintext and its tag in the table, so a reader decrypts only the
+    // chunks it reads. The table is sealed whole (nonce: u32 1, u64 0) with the header as associated
+    // data; its size counts its tag. A plain archive's ID is zero.
+    inline constexpr char     PACK_MAGIC[4]       = { 'H', 'P', 'A', 'K' };
+    inline constexpr uint32_t PACK_VERSION        = 2;
+    inline constexpr uint64_t PACK_HEADER_SIZE    = 48;
+    inline constexpr uint64_t PACK_CHUNK_SIZE     = 64 * 1024;
+    inline constexpr uint32_t PACK_FLAG_ENCRYPTED = 1;
+    inline constexpr size_t   PACK_KEY_SIZE       = 32;
+    inline constexpr size_t   PACK_TAG_SIZE       = 16;
+    inline constexpr size_t   PACK_ID_SIZE        = 16;
+
+    // A 256-bit key an archive is encrypted with. Kept out of logs and files by whoever holds it.
+    using PackKey = std::array<std::byte, PACK_KEY_SIZE>;
 
     // The key a path inside an archive is found by: backslashes to slashes, repeated slashes, "."
     // and ".." folded, ASCII letters lowered (other bytes kept as they are). nullopt for an empty path,
@@ -48,8 +63,8 @@ namespace FS
         uint64_t    FirstChunk = 0; // archive-wide index of its first chunk
     };
 
-    // Collects files and writes them as one archive. Equal input gives equal bytes: entries are
-    // sorted by key, whatever order they were added in.
+    // Collects files and writes them as one archive. Entries are sorted by key, whatever order they
+    // were added in, so equal input gives equal bytes in a plain archive.
     class PackWriter
     {
     public:
@@ -64,7 +79,13 @@ namespace FS
         // (PackArchive::Open) fails too. One writer per target.
         [[nodiscard]] FILE_SYSTEM_API bool Write(const std::filesystem::path& target) const;
 
+        // Writes the archive encrypted with key, as above. Each write picks a new archive ID, so two
+        // encrypted writes of equal input differ.
+        [[nodiscard]] FILE_SYSTEM_API bool Write(const std::filesystem::path& target, const PackKey& key) const;
+
     private:
+        bool WriteWith(const std::filesystem::path& target, const PackKey* key) const;
+
         std::vector<std::pair<std::string, std::filesystem::path>> m_Files;
     };
 
@@ -77,6 +98,12 @@ namespace FS
         // of this version: every offset and size is checked against the file before use.
         [[nodiscard]] FILE_SYSTEM_API static std::shared_ptr<const PackArchive> Open(
             const std::filesystem::path& path);
+
+        // The encrypted archive at path, opened with key: nullptr, logged, as above, and also when key is
+        // wrong, the archive is plain, or its header or table was changed. Open(path) refuses an
+        // encrypted archive.
+        [[nodiscard]] FILE_SYSTEM_API static std::shared_ptr<const PackArchive> Open(
+            const std::filesystem::path& path, const PackKey& key);
 
         FILE_SYSTEM_API ~PackArchive();
 
@@ -92,20 +119,31 @@ namespace FS
         [[nodiscard]] FILE_SYSTEM_API const std::vector<PackEntry>& List() const;
 
         // The whole file path names, or nullopt when there is none, or when it cannot be read (a disk
-        // error under the mapping, or too large to hold). Logs nothing.
+        // error under the mapping, or too large to hold), or when a chunk of an encrypted archive fails to
+        // authenticate (changed or moved data), which alone is logged.
         [[nodiscard]] FILE_SYSTEM_API std::optional<std::vector<std::byte>> Read(std::string_view path) const;
 
-        // A reader over the file path names, or nullptr when there is none. Logs nothing.
+        // A reader over the file path names, or nullptr when there is none. Logs nothing; its Read fails,
+        // logged, on a chunk that fails to authenticate. An encrypted reader holds one decrypted chunk.
         [[nodiscard]] FILE_SYSTEM_API std::unique_ptr<FileReader> OpenReader(std::string_view path) const;
 
     private:
         struct Mapping;
+        class EntryReader;
 
         explicit PackArchive(std::unique_ptr<Mapping> mapping);
         static std::unique_ptr<Mapping> MapFile(const std::filesystem::path& path, std::string& error);
+        static std::shared_ptr<const PackArchive> OpenWith(const std::filesystem::path& path, const PackKey* key);
+
+        // Decrypts chunk index of entry into out (resized to the chunk). False, logged, when it fails to
+        // authenticate or cannot be read.
+        bool DecryptChunk(const PackEntry& entry, uint64_t index, std::vector<std::byte>& out) const;
 
         std::unique_ptr<Mapping>                m_Mapping;
         std::vector<PackEntry>                  m_Entries;
         std::unordered_map<std::string, size_t> m_Index; // key -> entry
+        bool                                    m_Encrypted = false;
+        PackKey                                 m_ArchiveKey{}; // wiped on destruction
+        std::vector<std::byte>                  m_ChunkTags;    // PACK_TAG_SIZE bytes per chunk
     };
 }

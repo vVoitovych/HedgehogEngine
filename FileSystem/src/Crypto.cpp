@@ -183,6 +183,11 @@ namespace FS::Crypto
         }
     }
 
+    void Wipe(std::span<std::byte> bytes)
+    {
+        SecureZeroMemory(bytes.data(), bytes.size());
+    }
+
     bool RandomBytes(std::span<std::byte> out)
     {
         if (out.empty())

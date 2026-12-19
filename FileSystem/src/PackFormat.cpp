@@ -1,5 +1,7 @@
 #include "PackFormat.hpp"
 
+#include "Crypto.hpp"
+
 #include <cstring>
 #include <string>
 
@@ -51,6 +53,7 @@ namespace FS::PackFormat
             }
 
             [[nodiscard]] bool AtEnd() const { return m_Position == m_Bytes.size(); }
+            [[nodiscard]] size_t Remaining() const { return m_Bytes.size() - m_Position; }
 
         private:
             std::span<const std::byte> m_Bytes;
@@ -105,7 +108,7 @@ namespace FS::PackFormat
         return folded;
     }
 
-    std::vector<std::byte> WriteHeader(uint64_t tableOffset, uint64_t tableSize)
+    std::vector<std::byte> WriteHeader(const Header& header)
     {
         std::vector<std::byte> out;
         out.reserve(PACK_HEADER_SIZE);
@@ -114,14 +117,54 @@ namespace FS::PackFormat
             out.push_back(static_cast<std::byte>(c));
         }
         Put<uint32_t>(out, PACK_VERSION);
-        Put<uint32_t>(out, 0); // flags
+        Put<uint32_t>(out, header.Flags);
         Put<uint32_t>(out, 0); // reserved
-        Put<uint64_t>(out, tableOffset);
-        Put<uint64_t>(out, tableSize);
+        Put<uint64_t>(out, header.TableOffset);
+        Put<uint64_t>(out, header.TableSize);
+        out.insert(out.end(), header.Id.begin(), header.Id.end());
         return out;
     }
 
-    std::vector<std::byte> WriteTable(const std::vector<PackEntry>& entries)
+    std::optional<Header> ParseHeader(std::span<const std::byte> bytes, std::string& error)
+    {
+        if (bytes.size() < PACK_HEADER_SIZE)
+        {
+            error = "it is shorter than a header";
+            return std::nullopt;
+        }
+        if (std::memcmp(bytes.data(), PACK_MAGIC, sizeof(PACK_MAGIC)) != 0)
+        {
+            error = "it does not start with HPAK";
+            return std::nullopt;
+        }
+
+        Cursor   cursor(bytes.subspan(sizeof(PACK_MAGIC), PACK_HEADER_SIZE - sizeof(PACK_MAGIC)));
+        Header   header;
+        uint32_t version = 0, reserved = 0;
+        (void)(cursor.Get(version) && cursor.Get(header.Flags) && cursor.Get(reserved) &&
+               cursor.Get(header.TableOffset) && cursor.Get(header.TableSize));
+        std::memcpy(header.Id.data(), bytes.data() + PACK_HEADER_SIZE - PACK_ID_SIZE, PACK_ID_SIZE);
+        if (version != PACK_VERSION)
+        {
+            error = "it is version " + std::to_string(version) + ", not " + std::to_string(PACK_VERSION);
+            return std::nullopt;
+        }
+        if ((header.Flags & ~PACK_FLAG_ENCRYPTED) != 0 || reserved != 0)
+        {
+            error = "it sets flags this version does not know";
+            return std::nullopt;
+        }
+        const uint64_t fileSize = bytes.size();
+        if (header.TableOffset < PACK_HEADER_SIZE || header.TableOffset > fileSize ||
+            header.TableSize != fileSize - header.TableOffset)
+        {
+            error = "its table does not lie between the header and the end of the file";
+            return std::nullopt;
+        }
+        return header;
+    }
+
+    std::vector<std::byte> WriteTable(const std::vector<PackEntry>& entries, std::span<const std::byte> chunkTags)
     {
         std::vector<std::byte> out;
         Put<uint32_t>(out, static_cast<uint32_t>(entries.size()));
@@ -136,45 +179,14 @@ namespace FS::PackFormat
             Put<uint64_t>(out, entry.Offset);
             Put<uint64_t>(out, entry.FirstChunk);
         }
+        out.insert(out.end(), chunkTags.begin(), chunkTags.end());
         return out;
     }
 
-    std::optional<std::vector<PackEntry>> ParseArchive(std::span<const std::byte> bytes, std::string& error)
+    std::optional<Table> ParseTable(std::span<const std::byte> bytes, uint64_t tableOffset, bool withTags,
+                                    std::string& error)
     {
-        if (bytes.size() < PACK_HEADER_SIZE)
-        {
-            error = "it is shorter than a header";
-            return std::nullopt;
-        }
-        if (std::memcmp(bytes.data(), PACK_MAGIC, sizeof(PACK_MAGIC)) != 0)
-        {
-            error = "it does not start with HPAK";
-            return std::nullopt;
-        }
-
-        Cursor   header(bytes.subspan(sizeof(PACK_MAGIC), PACK_HEADER_SIZE - sizeof(PACK_MAGIC)));
-        uint32_t version = 0, flags = 0, reserved = 0;
-        uint64_t tableOffset = 0, tableSize = 0;
-        (void)(header.Get(version) && header.Get(flags) && header.Get(reserved) && header.Get(tableOffset) &&
-               header.Get(tableSize));
-        if (version != PACK_VERSION)
-        {
-            error = "it is version " + std::to_string(version) + ", not " + std::to_string(PACK_VERSION);
-            return std::nullopt;
-        }
-        if (flags != 0 || reserved != 0)
-        {
-            error = "it sets flags this version does not know";
-            return std::nullopt;
-        }
-        const uint64_t fileSize = bytes.size();
-        if (tableOffset < PACK_HEADER_SIZE || tableOffset > fileSize || tableSize != fileSize - tableOffset)
-        {
-            error = "its table does not lie between the header and the end of the file";
-            return std::nullopt;
-        }
-
-        Cursor   table(bytes.subspan(static_cast<size_t>(tableOffset)));
+        Cursor   table(bytes);
         uint32_t count = 0;
         if (!table.Get(count))
         {
@@ -182,14 +194,14 @@ namespace FS::PackFormat
             return std::nullopt;
         }
         // Each entry takes at least 26 bytes, so a count the table cannot hold is refused up front.
-        if (count > tableSize / 26)
+        if (count > bytes.size() / 26)
         {
             error = "its table claims more entries than it holds";
             return std::nullopt;
         }
 
-        std::vector<PackEntry> entries;
-        entries.reserve(count);
+        Table result;
+        result.Entries.reserve(count);
         uint64_t nextChunk = 0;
         for (uint32_t i = 0; i < count; ++i)
         {
@@ -213,13 +225,65 @@ namespace FS::PackFormat
                 return std::nullopt;
             }
             nextChunk += ChunkCount(entry.Size);
-            entries.push_back(std::move(entry));
+            result.Entries.push_back(std::move(entry));
         }
-        if (!table.AtEnd())
+        if (withTags)
+        {
+            // Entries may overlap, so nextChunk is not bounded by the data area: compare by division first.
+            if (nextChunk != table.Remaining() / PACK_TAG_SIZE || table.Remaining() % PACK_TAG_SIZE != 0)
+            {
+                error = "its table does not hold one tag per chunk";
+                return std::nullopt;
+            }
+            const std::span<const std::byte> tags = bytes.last(table.Remaining());
+            result.ChunkTags.assign(tags.begin(), tags.end());
+        }
+        else if (!table.AtEnd())
         {
             error = "its table has bytes after its last entry";
             return std::nullopt;
         }
-        return entries;
+        return result;
+    }
+
+    std::optional<PackKey> DeriveArchiveKey(const PackKey& key, const ArchiveId& id)
+    {
+        static constexpr std::string_view LABEL = "HPAK archive key";
+        std::vector<std::byte>            message(LABEL.size() + id.size());
+        std::memcpy(message.data(), LABEL.data(), LABEL.size());
+        std::memcpy(message.data() + LABEL.size(), id.data(), id.size());
+        std::optional<Crypto::Sha256Digest> digest = Crypto::HmacSha256(key, message);
+        if (!digest)
+        {
+            return std::nullopt;
+        }
+        PackKey derived;
+        static_assert(sizeof(derived) == sizeof(*digest));
+        std::memcpy(derived.data(), digest->data(), derived.size());
+        Crypto::Wipe(*digest);
+        return derived;
+    }
+
+    namespace
+    {
+        Nonce MakeNonce(uint32_t domain, uint64_t counter)
+        {
+            std::vector<std::byte> bytes;
+            Put<uint32_t>(bytes, domain);
+            Put<uint64_t>(bytes, counter);
+            Nonce nonce{};
+            std::memcpy(nonce.data(), bytes.data(), nonce.size());
+            return nonce;
+        }
+    }
+
+    Nonce ChunkNonce(uint64_t index)
+    {
+        return MakeNonce(0, index);
+    }
+
+    Nonce TableNonce()
+    {
+        return MakeNonce(1, 0);
     }
 }
