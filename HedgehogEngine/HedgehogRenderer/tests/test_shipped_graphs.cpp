@@ -470,6 +470,17 @@ TEST_CASE("A graph directory registers every .graph file under its stem, in sort
         CHECK(library.Find("broken") == nullptr);
         CHECK_FALSE(library.GetLastError("broken").empty());
     }
+    SUBCASE("a graph named outside the code page is skipped, not thrown")
+    {
+        TempDir dir;
+        dir.WriteFile("a.graph", SMALL_GRAPH);
+        std::ofstream(dir.Path() / L"\U0001F600.graph", std::ios::binary) << SMALL_GRAPH;
+
+        bool registered = false;
+        CHECK_NOTHROW(registered = library.RegisterDirectory(dir.Path()));
+        CHECK(registered);
+        CHECK(library.GetNames() == std::vector<std::string>{ "a" });
+    }
     SUBCASE("a missing directory registers nothing")
     {
         CHECK_FALSE(library.RegisterDirectory(std::filesystem::path(HH_GRAPH_ASSET_DIR) / "missing"));
