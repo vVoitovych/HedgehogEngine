@@ -168,7 +168,8 @@ namespace Runtime
         // Before the scene loads, as the Editor does; the engine's ECS owns it.
         const auto scripts = HedgehogScripting::RegisterScriptSystem(engineContext, fileSystem);
         // VS Code's way into the scripts, when the settings enable it: while a script is stopped
-        // the window keeps handling events and its title says it is paused.
+        // the window keeps handling events and its title says it is paused. Never in a packed game
+        // (StartScriptDebugger refuses while a package archive is set).
         m_ScriptDebugger = HedgehogScripting::StartScriptDebugger(engineContext, *scripts, fileSystem,
                                                                   settings.GetLuaDebuggerSettings());
         if (m_ScriptDebugger)

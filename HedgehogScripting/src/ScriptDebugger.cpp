@@ -9,6 +9,7 @@
 #include "HedgehogLuaDebug/api/TcpTransport.hpp"
 
 #include "FileSystem/api/FileSystemManager.hpp"
+#include "FileSystem/api/PathUtils.hpp"
 #include "Logger/api/Logger.hpp"
 
 #include <cstdio>
@@ -140,6 +141,13 @@ namespace HedgehogScripting
     {
         if (!settings.Enabled)
             return nullptr;
+        // A packed game ships its scripts sealed; a debug server would hand them to anyone on the machine.
+        if (FS::GetPackageArchive())
+        {
+            LOGWARNING("[LuaDebug] lua_debugger is enabled in the settings, but this game is packed: no debugger is "
+                       "started.");
+            return nullptr;
+        }
         auto debugger = std::make_unique<ScriptDebugger>(context, scripts, scriptFiles, settings.Port);
         if (!debugger->Start())
             return nullptr;

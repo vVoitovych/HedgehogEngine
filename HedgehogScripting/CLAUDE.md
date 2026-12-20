@@ -72,8 +72,9 @@ rebuilds). Writes go straight to the ECS and publish the same events the editor 
 
 ## Debugger
 
-`StartScriptDebugger(...)` returns nullptr unless `lua_debugger.enabled`; the host calls `Pump()` once a frame on the
-game thread, once more after Stop, and resets it before the engine at teardown (Editor and runtime alike). See
+`StartScriptDebugger(...)` returns nullptr unless `lua_debugger.enabled`, and always while a package archive is set (a
+packed game; one warning), so every host is covered. The host calls `Pump()` once a frame on the game thread, once
+more after Stop, and resets it before the engine at teardown (Editor and runtime alike). See
 `HedgehogLuaDebug/CLAUDE.md`.
 
 ## Tests
