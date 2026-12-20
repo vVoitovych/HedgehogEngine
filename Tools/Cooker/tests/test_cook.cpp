@@ -195,6 +195,7 @@ TEST_CASE("Cooker - two different files for one package path fail the cook namin
     CHECK(std::count_if(same.Files.begin(), same.Files.end(),
                         [](const Cooker::CookFile& file) { return file.Target == std::filesystem::path("Engine.yaml"); }) == 1);
 }
+
 TEST_CASE("Cooker - an asset renamed only in case stays in the package with its new bytes")
 {
     FixtureProject fixture;
@@ -205,7 +206,11 @@ TEST_CASE("Cooker - an asset renamed only in case stays in the package with its 
     REQUIRE(result.Errors.empty());
     CHECK(result.Removed == 0);
 
-    // On NTFS both spellings are the one file the cook just copied.
+    // The one file the cook just copied, under its new spelling.
+    const std::vector<std::string> files = fixture.PackagedFiles();
+    CHECK(std::count(files.begin(), files.end(), "Assets/Models/Crate.obj") == 1);
+    CHECK(std::count(files.begin(), files.end(), "Assets/Models/crate.obj") == 0);
+    CHECK(files.size() == EXPECTED_PACKAGE.size());
     std::ifstream model(fixture.Out.Path() / "Assets/Models/Crate.obj", std::ios::binary);
     REQUIRE(model);
     CHECK(std::string(std::istreambuf_iterator<char>(model), {}) == "o crate, renamed\n");
