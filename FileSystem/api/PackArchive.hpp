@@ -24,7 +24,8 @@ namespace FS
     //                     u64 table offset, u64 table size, 16-byte archive ID
     //   data    each file's bytes, back to back from offset PACK_HEADER_SIZE, in entry order
     //   table   u32 count, then per entry: u16 path length, path (UTF-8), u64 size, u64 data
-    //           offset, u64 first chunk; when encrypted, then one 16-byte tag per chunk
+    //           offset, u64 first chunk; when encrypted, then one 16-byte tag per chunk; when signed,
+    //           then one 32-byte SHA-256 per chunk of its sealed bytes
     //
     // A file's data is read in PACK_CHUNK_SIZE chunks from its offset; chunks are numbered across
     // the whole archive in entry order (an empty file has none), so each has an index of its own.
@@ -37,17 +38,66 @@ namespace FS
     // ciphertext as long as its plaintext and its tag in the table, so a reader decrypts only the
     // chunks it reads. The table is sealed whole (nonce: u32 1, u64 0) with the header as associated
     // data; its size counts its tag. A plain archive's ID is zero.
+    //
+    // Signed (PACK_FLAG_SIGNED, only with PACK_FLAG_ENCRYPTED; PackSecrets given): a PACK_SIGNATURE_SIZE
+    // ECDSA P-256 signature (SHA-256; r then s) of the header followed by the sealed table ends the file,
+    // after the table (whose size does not count it). The table holds a SHA-256 of every sealed chunk,
+    // checked when the chunk is read, so the signature covers all the data without it being read at
+    // open. The GCM tags alone would not: whoever holds the encryption key can change a chunk and keep
+    // its tag.
     inline constexpr char     PACK_MAGIC[4]       = { 'H', 'P', 'A', 'K' };
     inline constexpr uint32_t PACK_VERSION        = 2;
     inline constexpr uint64_t PACK_HEADER_SIZE    = 48;
     inline constexpr uint64_t PACK_CHUNK_SIZE     = 64 * 1024;
     inline constexpr uint32_t PACK_FLAG_ENCRYPTED = 1;
+    inline constexpr uint32_t PACK_FLAG_SIGNED    = 2;
     inline constexpr size_t   PACK_KEY_SIZE       = 32;
     inline constexpr size_t   PACK_TAG_SIZE       = 16;
+    inline constexpr size_t   PACK_DIGEST_SIZE    = 32; // SHA-256
     inline constexpr size_t   PACK_ID_SIZE        = 16;
+    inline constexpr size_t   PACK_PUBLIC_KEY_SIZE  = 64; // P-256: X then Y, big-endian
+    inline constexpr size_t   PACK_SIGNING_KEY_SIZE = 96; // X, Y, then the private scalar d
+    inline constexpr size_t   PACK_SIGNATURE_SIZE   = 64;
 
     // A 256-bit key an archive is encrypted with. Kept out of logs and files by whoever holds it.
     using PackKey = std::array<std::byte, PACK_KEY_SIZE>;
+    using PackPublicKey  = std::array<std::byte, PACK_PUBLIC_KEY_SIZE>;
+    using PackSigningKey = std::array<std::byte, PACK_SIGNING_KEY_SIZE>;
+
+    // What a packaged game holds to open its archive: the key it is encrypted with and the public key
+    // its signature is checked with. A struct of plain fields (CODING_CONVENTIONS 4.5 waived for key
+    // material): copies are allowed, and every copy wipes itself when destroyed.
+    struct PackKeys
+    {
+        PackKey       Encryption{};
+        PackPublicKey Verification{};
+
+        PackKeys()                           = default;
+        PackKeys(const PackKeys&)            = default;
+        PackKeys& operator=(const PackKeys&) = default;
+        PackKeys(PackKeys&&)                 = default;
+        PackKeys& operator=(PackKeys&&)      = default;
+        FILE_SYSTEM_API ~PackKeys();
+    };
+
+    // What the packager holds to write an archive: the game's keys and the private key that signs.
+    // Never shipped, stored or logged. Like PackKeys, every copy wipes itself when destroyed.
+    struct PackSecrets
+    {
+        PackKeys       Keys;
+        PackSigningKey Signing{};
+
+        PackSecrets()                              = default;
+        PackSecrets(const PackSecrets&)            = default;
+        PackSecrets& operator=(const PackSecrets&) = default;
+        PackSecrets(PackSecrets&&)                 = default;
+        PackSecrets& operator=(PackSecrets&&)      = default;
+        FILE_SYSTEM_API ~PackSecrets();
+    };
+
+    // A fresh random encryption key and signing key pair, or nullopt, logged, when the system's
+    // cryptography fails.
+    [[nodiscard]] FILE_SYSTEM_API std::optional<PackSecrets> GeneratePackSecrets();
 
     // The key a path inside an archive is found by: backslashes to slashes, repeated slashes, "."
     // and ".." folded, ASCII letters lowered (other bytes kept as they are). nullopt for an empty path,
@@ -83,8 +133,13 @@ namespace FS
         // encrypted writes of equal input differ.
         [[nodiscard]] FILE_SYSTEM_API bool Write(const std::filesystem::path& target, const PackKey& key) const;
 
+        // Writes the archive encrypted with secrets.Keys.Encryption and signed with secrets.Signing, as
+        // above: what a packaged game ships.
+        [[nodiscard]] FILE_SYSTEM_API bool Write(const std::filesystem::path& target, const PackSecrets& secrets) const;
+
     private:
-        [[nodiscard]] bool WriteWith(const std::filesystem::path& target, const PackKey* key) const;
+        [[nodiscard]] bool WriteWith(const std::filesystem::path& target, const PackKey* key,
+                                     const PackSigningKey* signing, const PackPublicKey* verification) const;
 
         std::vector<std::pair<std::string, std::filesystem::path>> m_Files;
     };
@@ -100,10 +155,16 @@ namespace FS
             const std::filesystem::path& path);
 
         // The encrypted archive at path, opened with key: nullptr, logged, as above, and also when key is
-        // wrong, the archive is plain, or its header or table was changed. Open(path) refuses an
+        // wrong, the archive is plain or signed, or its header or table was changed. Open(path) refuses an
         // encrypted archive.
         [[nodiscard]] FILE_SYSTEM_API static std::shared_ptr<const PackArchive> Open(
             const std::filesystem::path& path, const PackKey& key);
+
+        // The signed, encrypted archive at path: its signature is checked with keys.Verification before
+        // anything is decrypted, then it opens with keys.Encryption as above. nullptr, logged, for an
+        // unsigned archive, one signed with another key, or one whose header or table was changed.
+        [[nodiscard]] FILE_SYSTEM_API static std::shared_ptr<const PackArchive> Open(
+            const std::filesystem::path& path, const PackKeys& keys);
 
         FILE_SYSTEM_API ~PackArchive();
 
@@ -133,7 +194,8 @@ namespace FS
 
         explicit PackArchive(std::unique_ptr<Mapping> mapping);
         static std::unique_ptr<Mapping> MapFile(const std::filesystem::path& path, std::string& error);
-        static std::shared_ptr<const PackArchive> OpenWith(const std::filesystem::path& path, const PackKey* key);
+        static std::shared_ptr<const PackArchive> OpenWith(const std::filesystem::path& path, const PackKey* key,
+                                                           const PackPublicKey* verification);
 
         // Decrypts chunk index of entry into out (resized to the chunk). False, logged, when it fails to
         // authenticate or cannot be read.
@@ -145,5 +207,7 @@ namespace FS
         bool                                    m_Encrypted = false;
         PackKey                                 m_ArchiveKey{}; // wiped on destruction
         std::vector<std::byte>                  m_ChunkTags;    // PACK_TAG_SIZE bytes per chunk
+        std::vector<std::byte>                  m_ChunkDigests; // PACK_DIGEST_SIZE bytes per chunk, when signed
+        bool                                    m_Signed = false;
     };
 }

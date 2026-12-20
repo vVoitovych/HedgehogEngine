@@ -11,6 +11,7 @@
 
 #include "FileSystem/api/FileSystem.hpp"
 #include "FileSystem/api/FileSystemManager.hpp"
+#include "FileSystem/api/PackArchive.hpp"
 #include "FileSystem/api/PathUtils.hpp"
 
 #include "ContentLoader/api/TextureLoader.hpp"
@@ -382,12 +383,34 @@ namespace Cooker
                 ++result.TexturesCompressed;
         }
 
-        // Files an earlier cook packaged that the project no longer references.
+        // Files an earlier cook packaged that the project no longer references. A path written this
+        // time under another ASCII case (an asset renamed only in case) is, in a case-insensitive
+        // folder, the one file just copied over: removing it would remove that copy, so it is renamed
+        // to the new spelling instead (its folders keep theirs). In a case-sensitive folder they are
+        // two files, and the old one goes.
+        std::map<std::string, std::string> writtenByKey;
+        for (const auto& [path, entry] : written)
+        {
+            writtenByKey.emplace(FS::MakePackKey(path).value_or(path), path);
+        }
         for (const auto& [path, entry] : previous)
         {
+            if (written.contains(path))
+            {
+                continue;
+            }
             std::error_code error;
-            if (!written.contains(path) && std::filesystem::remove(outDir / path, error))
+            const auto      same = writtenByKey.find(FS::MakePackKey(path).value_or(path));
+            if (same != writtenByKey.end() &&
+                std::filesystem::equivalent(outDir / path, outDir / same->second, error))
+            {
+                std::filesystem::rename(outDir / path, outDir / same->second, error); // the spelling only
+                continue;
+            }
+            if (std::filesystem::remove(outDir / path, error))
+            {
                 ++result.Removed;
+            }
         }
 
         if (!WriteManifest(outDir, written))

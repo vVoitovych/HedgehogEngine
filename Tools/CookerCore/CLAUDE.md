@@ -15,7 +15,9 @@ the Cooker and the Editor hold the texture encoder, never the game).
 - Package layout mirrors the runtime mounts: `engine://X` and `project://X` at `<out>/X`, `assets://X` at
   `<out>/Assets/X` (`ToPackagePath`, which refuses `..` leaving a mount).
 - `<out>/manifest.yaml` (path, size, FNV-1a 64 hash) makes cooks incremental: only changed or missing files are copied,
-  and files no longer referenced are removed. The package holds the closure and nothing else (with `Pack`, the
+  and files no longer referenced are removed. A path written this time under another ASCII case (an asset renamed
+  only in case) that is the same file on disk is renamed to the new spelling instead (its folders keep theirs);
+  in a case-sensitive folder the old file is removed. The package holds the closure and nothing else (with `Pack`, the
   staging folder does; see Package).
 - Engine shaders are recompiled first when a `.spv` is missing or older (`CompileEngineShaders`, glslc from
   `ThirdParty/glslc` unless `--glslc`); without sources or glslc they ship as last compiled, with a warning.

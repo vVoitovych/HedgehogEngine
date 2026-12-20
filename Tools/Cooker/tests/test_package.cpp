@@ -383,3 +383,22 @@ TEST_CASE("Package - packing is the default")
     REQUIRE(Cooker::PackageGame(desc).Errors.empty());
     CHECK(fixture.PackagedFiles() == ExpectedPackedPackage());
 }
+
+TEST_CASE("Package - an asset renamed only in case is packed with its new bytes in one run")
+{
+    PackageFixture       fixture;
+    const StagingCleanup staging{ Cooker::PackageStagingDir(fixture.Out.Path()) };
+    REQUIRE(Cooker::PackageGame(Packed(fixture.Desc())).Errors.empty());
+
+    fixture.RenameCrateInCase("o crate, renamed\n");
+    const Cooker::PackageResult renamed = Cooker::PackageGame(Packed(fixture.Desc()));
+    REQUIRE(renamed.Errors.empty());
+    CHECK(renamed.ArchiveWritten);
+    CHECK(fixture.PackagedFiles() == ExpectedPackedPackage());
+
+    const auto archive = FS::PackArchive::Open(fixture.Out.Path() / FS::PACKAGE_ARCHIVE_NAME);
+    REQUIRE(archive != nullptr);
+    const auto model = archive->Read("Assets/Models/Crate.obj");
+    REQUIRE(model.has_value());
+    CHECK(std::string(reinterpret_cast<const char*>(model->data()), model->size()) == "o crate, renamed\n");
+}
