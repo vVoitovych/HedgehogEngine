@@ -352,3 +352,19 @@ TEST_CASE("Package - packing removes only the folders the loose content emptied,
     CHECK_FALSE(std::filesystem::exists(fixture.Out.Path() / "Content"));
     CHECK(std::filesystem::exists(fixture.Out.Path() / "Logs/Game_2026-12-20_10-00-00.txt"));
 }
+
+TEST_CASE("Package - a loose package fails while the old Game.hpak is open, naming it")
+{
+    PackageFixture       fixture;
+    const StagingCleanup staging{ Cooker::PackageStagingDir(fixture.Out.Path()) };
+    REQUIRE(Cooker::PackageGame(Packed(fixture.Desc())).Errors.empty());
+    {
+        const auto running = FS::PackArchive::Open(fixture.Out.Path() / FS::PACKAGE_ARCHIVE_NAME); // a running game
+        REQUIRE(running != nullptr);
+        const Cooker::PackageResult loose = Cooker::PackageGame(fixture.Desc());
+        REQUIRE(loose.Errors.size() == 1);
+        CHECK(loose.Errors[0].find("Game.hpak cannot be removed") != std::string::npos);
+    }
+    REQUIRE(Cooker::PackageGame(fixture.Desc()).Errors.empty());
+    CHECK(fixture.PackagedFiles() == ExpectedPackage());
+}

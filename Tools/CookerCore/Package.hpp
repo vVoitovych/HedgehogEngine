@@ -60,7 +60,7 @@ namespace Cooker
         size_t                   Files           = 0; // in the package, the manifest left out
         size_t                   Copied          = 0;
         size_t                   Unchanged       = 0;
-        size_t                   Removed         = 0;
+        size_t                   Removed         = 0; // with Pack, these three add up the staging folder and OutDir
         size_t                   ShadersCompiled = 0;
         size_t                   TexturesCompressed = 0;
         bool                     ArchiveWritten = false; // Pack only: Game.hpak was (re)written this time
@@ -80,7 +80,7 @@ namespace Cooker
     // before the runtime files are cooked, so a failed write leaves a loose package playable. Files an
     // earlier loose package left are then removed through its manifest, with the folders that emptied;
     // no other file or folder is touched. OutDir may then hold only the runtime files, the licences,
-    // Game.hpak, the manifest and Game.exe's Logs folder; anything else fails the package.
+    // Game.hpak, the manifest and Game.exe's Logs folder; any other file fails the package.
     // Without Pack, a successful package removes a Game.hpak an earlier packed one left.
     [[nodiscard]] PackageResult PackageGame(const PackageDesc& desc);
 

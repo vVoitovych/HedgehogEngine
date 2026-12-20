@@ -170,7 +170,9 @@ namespace Cooker
             for (auto it = std::filesystem::recursive_directory_iterator(root, error);
                  !error && it != std::filesystem::recursive_directory_iterator(); it.increment(error))
             {
-                if (!it->is_symlink(error) && it->is_directory(error) && !std::filesystem::is_empty(it->path(), error))
+                std::error_code entry; // a failing entry is skipped, not the rest of the walk
+                if (!it->is_symlink(entry) && it->is_directory(entry) &&
+                    !std::filesystem::is_empty(it->path(), entry) && !entry)
                 {
                     folders.push_back(it->path());
                 }
@@ -220,6 +222,7 @@ namespace Cooker
             {
                 name = LowerWide(name);
             }
+            const std::wstring logs = std::filesystem::path(LOGS_FOLDER_NAME).wstring();
 
             std::vector<std::filesystem::path> loose;
             std::error_code                    error;
@@ -228,13 +231,13 @@ namespace Cooker
             {
                 const std::filesystem::path relative = it->path().lexically_relative(outDir);
                 const std::wstring          first    = LowerWide(relative.begin()->wstring());
-                if (it->is_directory(error) && !relative.has_parent_path() &&
-                    first == std::filesystem::path(LOGS_FOLDER_NAME).wstring())
+                std::error_code entry; // a failing entry is skipped, not the rest of the walk
+                if (it->is_directory(entry) && !relative.has_parent_path() && first == logs)
                 {
                     it.disable_recursion_pending();
                     continue;
                 }
-                if (!it->is_regular_file(error))
+                if (!it->is_regular_file(entry))
                 {
                     continue;
                 }
@@ -286,13 +289,16 @@ namespace Cooker
                 std::filesystem::remove(staging / ARCHIVE_STAMP_FILE_NAME, error);
                 std::filesystem::create_directories(outDir, error);
                 result.ArchiveWritten = WriteArchive(content, staging, outDir, result.Errors);
-                const std::optional<std::string> written = CurrentStamp(staging, outDir);
-                if (!result.ArchiveWritten || !written)
+                if (!result.ArchiveWritten)
                 {
                     return;
                 }
-                std::ofstream out(staging / ARCHIVE_STAMP_FILE_NAME, std::ios::binary);
-                out << *written << '\n'; // unwritten, the next pack writes the archive again
+                // Without a stamp the archive is still good: the next pack only writes it again.
+                if (const std::optional<std::string> written = CurrentStamp(staging, outDir))
+                {
+                    std::ofstream out(staging / ARCHIVE_STAMP_FILE_NAME, std::ios::binary);
+                    out << *written << '\n';
+                }
             }
 
             // Cooked over a loose package, this removes the content its manifest lists, and then the
@@ -351,9 +357,18 @@ namespace Cooker
             // An earlier packed package's archive would win over the loose files Game.exe now has. Only
             // once they are all there: a failed cook leaves a working packed package as it was.
             std::error_code error;
-            if (result.Errors.empty() && std::filesystem::remove(desc.OutDir / FS::PACKAGE_ARCHIVE_NAME, error))
+            if (result.Errors.empty())
             {
-                ++result.Removed;
+                const std::filesystem::path archive = desc.OutDir / FS::PACKAGE_ARCHIVE_NAME;
+                if (std::filesystem::remove(archive, error))
+                {
+                    ++result.Removed;
+                }
+                else if (error)
+                {
+                    result.Errors.push_back(ToText(archive) + " cannot be removed (is the game running?): it would be "
+                                            "played in place of the loose files.");
+                }
             }
         }
         if (!result.Errors.empty())
