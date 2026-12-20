@@ -1,6 +1,7 @@
 #include "FileSystem/api/PathUtils.hpp"
 #include "FileSystem/api/FileSystem.hpp"
 #include "FileSystem/api/FileSystemManager.hpp"
+#include "FileSystem/api/PackArchive.hpp"
 
 #include "Logger/api/Logger.hpp"
 
@@ -41,6 +42,12 @@ namespace FS
         {
             static std::filesystem::path root;
             return root;
+        }
+
+        std::shared_ptr<const PackArchive>& PackageArchive()
+        {
+            static std::shared_ptr<const PackArchive> archive;
+            return archive;
         }
     }
 
@@ -103,6 +110,8 @@ namespace FS
     {
         if (!EngineRootOverride().empty())
             return EngineRootOverride();
+        if (PackageArchive())
+            return GetExecutableDirectory();
         return FindEngineRoot(GetExecutableDirectory());
     }
 
@@ -124,10 +133,58 @@ namespace FS
     {
         if (!ProjectRootOverride().empty())
             return ProjectRootOverride();
+        if (PackageArchive())
+            return GetExecutableDirectory();
         return FindDefaultProjectRoot(GetExecutableDirectory(), GetEngineRootDirectory());
     }
 
     void SetProjectRootDirectory(const std::filesystem::path& root) { ProjectRootOverride() = root; }
+
+    void SetPackageArchive(std::shared_ptr<const PackArchive> archive) { PackageArchive() = std::move(archive); }
+
+    std::shared_ptr<const PackArchive> GetPackageArchive() { return PackageArchive(); }
+
+    bool MountEngineFiles(FileSystem& fileSystem)
+    {
+        // A package archive holds the package's folder: the engine's files and the project's at its root. An
+        // explicit root override wins over it, for the mounts as for the root functions.
+        const std::shared_ptr<const PackArchive> archive            = PackageArchive();
+        const bool                               engineFromArchive  = archive && EngineRootOverride().empty();
+        const bool                               projectFromArchive = archive && ProjectRootOverride().empty();
+        const std::filesystem::path              engineRoot         = GetEngineRootDirectory();
+        const std::filesystem::path              projectRoot        = GetProjectRootDirectory();
+
+        std::string failed;
+        const auto  mount = [&](const char* alias, bool fromArchive, const char* prefix,
+                               const std::filesystem::path& folder)
+        {
+            const bool mounted = fromArchive ? fileSystem.RegisterArchive(alias, archive, prefix)
+                                             : fileSystem.RegisterPath(alias, folder);
+            if (!mounted)
+            {
+                failed += failed.empty() ? alias : std::string(", ") + alias;
+            }
+        };
+        mount("engine://", engineFromArchive, "", engineRoot);
+        mount(PROJECT_ALIAS, projectFromArchive, "", projectRoot);
+        mount(ASSETS_ALIAS, projectFromArchive, "Assets", projectRoot / "Assets");
+        mount("shaders://", engineFromArchive, SHADERS_DIRECTORY, engineRoot / SHADERS_DIRECTORY);
+        if (!failed.empty())
+        {
+            LOGERROR("[FileSystem] The engine's mounts", failed, "failed; file I/O will be broken.");
+        }
+        return failed.empty();
+    }
+
+    bool MountProjectFiles(FileSystem& fileSystem)
+    {
+        const std::shared_ptr<const PackArchive> archive = PackageArchive();
+        if (archive && ProjectRootOverride().empty())
+        {
+            return fileSystem.RegisterArchive(PROJECT_ALIAS, archive);
+        }
+        return fileSystem.RegisterPath(PROJECT_ALIAS, GetProjectRootDirectory());
+    }
 
     std::optional<std::filesystem::path> GetLocalAppDataDirectory()
     {

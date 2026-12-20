@@ -11,6 +11,13 @@ Virtual file system: mounts (`alias://`) over physical folders, plus the engine'
   ancestor of the exe holding `Project.yaml` (a package is both roots), else `<engine>/Projects/FeatureTest`
   (`DEFAULT_PROJECT_DIRECTORY`) when it has one, else the engine root. Set the override **before** the engine is built.
 - `FindAncestorHolding(start, relativeFile)` is the one search under both.
+- A package archive (`SetPackageArchive`, `PACKAGE_ARCHIVE_NAME` = `Game.hpak`), set before the engine is built,
+  replaces both searches: while it is set the roots are the exe folder, so a package never needs `Engine.yaml` on
+  disk nor finds a repository's above it. An explicit root override still wins, for the root and its mounts alike.
+- `MountEngineFiles(fileSystem)` is the one place the engine's four mounts are made (`EngineContext` calls it):
+  `engine://` and `project://` at the archive's root, `assets://` at `Assets/` and `shaders://` at
+  `SHADERS_DIRECTORY` while a package archive is set, else the same folders under the two roots.
+  `MountProjectFiles` mounts `project://` alone the same way (the runtime reads the project before the engine).
 - `GetLocalAppDataDirectory()`, `GetSavesDirectory(project, editor)` and `GetPlayerDirectory(project, editor)`
   (`<LocalAppData>/HedgehogEngine/<project>/{Saves,Player}[/Editor]`, mounted `saves://` and `player://` by
   `MountSaves`/`MountPlayer`, which create the folder and refuse a second mount), `GetEditorUserDirectory()`

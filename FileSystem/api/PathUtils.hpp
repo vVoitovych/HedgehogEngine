@@ -3,12 +3,15 @@
 #include "FileSystemApi.hpp"
 
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 
 namespace FS
 {
+    class FileSystem;
     class FileSystemManager;
+    class PackArchive;
 
     // Where save games live: a per-user folder outside the project, mounted as saves://.
     inline constexpr const char* SAVES_ALIAS = "saves://";
@@ -87,6 +90,32 @@ namespace FS
     // Overrides GetProjectRootDirectory for the rest of the process (an opened project); call it
     // before the engine is built. An empty path clears the override.
     FILE_SYSTEM_API void SetProjectRootDirectory(const std::filesystem::path& root);
+
+    // The archive a packaged game carries its content in, beside its executable.
+    inline constexpr const char* PACKAGE_ARCHIVE_NAME = "Game.hpak";
+
+    // Where the engine's shaders live, relative to the engine root (and to a package archive's root).
+    inline constexpr const char* SHADERS_DIRECTORY = "HedgehogEngine/HedgehogRenderer/assets/Shaders";
+
+    // Makes archive the package the rest of the process reads from; call it on the main thread before the engine
+    // is built (it is not synchronised, like the root overrides).
+    // While it is set, MountEngineFiles mounts from it, and GetEngineRootDirectory and
+    // GetProjectRootDirectory give the executable's directory unless overridden (a package needs no
+    // Engine.yaml or Project.yaml on disk, and never finds a repository's above it). nullptr clears it.
+    FILE_SYSTEM_API void SetPackageArchive(std::shared_ptr<const PackArchive> archive);
+
+    // The archive SetPackageArchive named, or nullptr.
+    [[nodiscard]] FILE_SYSTEM_API std::shared_ptr<const PackArchive> GetPackageArchive();
+
+    // Mounts engine://, project://, assets:// (the project's Assets/) and shaders:// in fileSystem: from the
+    // package archive while one is set (engine:// and project:// at its root), else from
+    // GetEngineRootDirectory and GetProjectRootDirectory. An explicit root override wins over the archive:
+    // SetProjectRootDirectory mounts project:// and assets:// from that folder, SetEngineRootDirectory
+    // engine:// and shaders://. False, logged with the aliases that failed, when any mount fails.
+    [[nodiscard]] FILE_SYSTEM_API bool MountEngineFiles(FileSystem& fileSystem);
+
+    // Mounts project:// alone, as MountEngineFiles would, for reading the project before the engine exists.
+    [[nodiscard]] FILE_SYSTEM_API bool MountProjectFiles(FileSystem& fileSystem);
 
     // %LOCALAPPDATA%; nullopt, logged, when it is not set (or off Windows).
     FILE_SYSTEM_API std::optional<std::filesystem::path> GetLocalAppDataDirectory();
