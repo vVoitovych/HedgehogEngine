@@ -21,6 +21,9 @@ project "Tracy"
     filter "configurations:Release"
         -- Profiling is Release-only: measurements in Debug are misleading.
         -- TRACY_ON_DEMAND keeps overhead near zero until a Tracy server connects.
-        defines { "RELEASE", "TRACY_ENABLE", "TRACY_ON_DEMAND" }
+        -- TRACY_ONLY_LOCALHOST: the client (in the editor and in a shipped Release Game.exe alike)
+        -- listens on 127.0.0.1 only, so no other machine can connect and read profiling data.
+        -- A profiler on the same machine still connects. Only TracyProfiler.cpp reads it.
+        defines { "RELEASE", "TRACY_ENABLE", "TRACY_ON_DEMAND", "TRACY_ONLY_LOCALHOST" }
         runtime "Release"
         optimize "On"
