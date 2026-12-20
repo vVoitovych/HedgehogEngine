@@ -939,3 +939,84 @@ TEST_CASE("GeneratePackSecrets - fresh keys each time, and they sign and open an
     REQUIRE(archive != nullptr);
     CHECK(ToString(*archive->Read("a.txt")) == "text");
 }
+
+namespace
+{
+    // good, an archive signed with TestSecrets(), with its table decrypted, changed by change, sealed and
+    // signed again with the test's keys, its header's table size updated: a well-signed archive whose
+    // table is whatever change makes it, so ParseTable is what judges it.
+    std::string ResealAndSign(const std::string& good, const std::function<void(std::vector<std::byte>&)>& change)
+    {
+        const auto bytes = std::as_bytes(std::span(good));
+        uint64_t   tableOffset = 0, tableSize = 0;
+        std::memcpy(&tableOffset, good.data() + 16, sizeof(tableOffset));
+        std::memcpy(&tableSize, good.data() + 24, sizeof(tableSize));
+
+        const std::string      label = "HPAK archive key";
+        std::vector<std::byte> message(label.size());
+        std::memcpy(message.data(), label.data(), label.size());
+        const auto id = bytes.subspan(FS::PACK_HEADER_SIZE - FS::PACK_ID_SIZE, FS::PACK_ID_SIZE);
+        message.insert(message.end(), id.begin(), id.end());
+        const auto archiveKey = FS::Crypto::HmacSha256(TestSecrets().Keys.Encryption, message);
+        REQUIRE(archiveKey);
+        std::array<std::byte, 12> nonce{};
+        nonce[0] = std::byte{ 1 };
+
+        std::vector<std::byte> header(bytes.begin(), bytes.begin() + FS::PACK_HEADER_SIZE);
+        auto table = FS::Crypto::AesGcmDecrypt(*archiveKey, nonce, header, bytes.subspan(tableOffset, tableSize));
+        REQUIRE(table);
+        change(*table);
+
+        std::string out = good.substr(0, static_cast<size_t>(tableOffset));
+        Poke<uint64_t>(out, 24, table->size() + FS::PACK_TAG_SIZE);
+        const auto written = std::as_bytes(std::span(out));
+        header.assign(written.begin(), written.begin() + FS::PACK_HEADER_SIZE);
+        const auto sealed = FS::Crypto::AesGcmEncrypt(*archiveKey, nonce, header, *table);
+        REQUIRE(sealed);
+        std::vector<std::byte> signedBytes = header;
+        signedBytes.insert(signedBytes.end(), sealed->begin(), sealed->end());
+        const auto signature = FS::Crypto::EcdsaSign(TestSecrets().Signing, signedBytes);
+        REQUIRE(signature);
+        out.append(reinterpret_cast<const char*>(sealed->data()), sealed->size());
+        out.append(reinterpret_cast<const char*>(signature->data()), signature->size());
+        return out;
+    }
+}
+
+TEST_CASE("PackArchive - a signed table missing digests, or with a byte too many or too few, fails to open")
+{
+    PackFixture       fixture(PackMode::Signed);
+    const std::string good = ReadWhole(fixture.Archive);
+    uint64_t          chunks = 0;
+    {
+        const auto archive = fixture.Open();
+        REQUIRE(archive != nullptr);
+        for (const FS::PackEntry& entry : archive->List())
+        {
+            chunks += (entry.Size + FS::PACK_CHUNK_SIZE - 1) / FS::PACK_CHUNK_SIZE;
+        }
+    }
+    REQUIRE(chunks > 0);
+    ErrorCount errors;
+
+    Overwrite(fixture.Archive, ResealAndSign(good, [](std::vector<std::byte>&) {}));
+    REQUIRE(fixture.Open() != nullptr); // resigned unchanged, it opens
+    CHECK(errors.Take() == 0);
+
+    const size_t digests = static_cast<size_t>(chunks) * FS::PACK_DIGEST_SIZE;
+    std::vector<std::pair<std::string, std::function<void(std::vector<std::byte>&)>>> cases;
+    cases.emplace_back("no digests", [&](std::vector<std::byte>& table) { table.resize(table.size() - digests); });
+    cases.emplace_back("a digest short",
+                       [](std::vector<std::byte>& table) { table.resize(table.size() - FS::PACK_DIGEST_SIZE); });
+    cases.emplace_back("a tag's worth too many",
+                       [](std::vector<std::byte>& table) { table.resize(table.size() + FS::PACK_TAG_SIZE); });
+    cases.emplace_back("one byte too many", [](std::vector<std::byte>& table) { table.push_back(std::byte{ 0 }); });
+    for (const auto& [name, change] : cases)
+    {
+        CAPTURE(name);
+        Overwrite(fixture.Archive, ResealAndSign(good, change));
+        CHECK(fixture.Open() == nullptr);
+        CHECK(errors.Take() == 1);
+        CHECK(errors.Last().find("one tag and one digest per chunk") != std::string::npos);
+    }
+}

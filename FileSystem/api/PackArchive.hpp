@@ -161,7 +161,7 @@ namespace FS
             const std::filesystem::path& path, const PackKey& key);
 
         // The signed, encrypted archive at path: its signature is checked with keys.Verification before
-        // anything else is read, then it opens with keys.Encryption as above. nullptr, logged, for an
+        // anything is decrypted, then it opens with keys.Encryption as above. nullptr, logged, for an
         // unsigned archive, one signed with another key, or one whose header or table was changed.
         [[nodiscard]] FILE_SYSTEM_API static std::shared_ptr<const PackArchive> Open(
             const std::filesystem::path& path, const PackKeys& keys);

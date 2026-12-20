@@ -6,6 +6,7 @@
 #include "Logger/api/Logger.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cstdint>
 #include <exception>
@@ -183,6 +184,19 @@ namespace FS
                 }
             }
 
+            // Keys that do not belong together, or a malformed signing key, are refused before anything is
+            // sealed: such an archive would be one the game refuses.
+            if (signing)
+            {
+                const std::array<std::byte, 1>              probe{};
+                const std::optional<Crypto::EcdsaSignature> signature = Crypto::EcdsaSign(*signing, probe);
+                if (!signature || !Crypto::EcdsaVerify(*verification, probe, *signature))
+                {
+                    LOGERROR("[Pack] ", label, ": the signing key is malformed or does not match the public key.");
+                    return false;
+                }
+            }
+
             PackFormat::Header header;
             std::optional<Sealing> sealing;
             if (key)
@@ -252,22 +266,14 @@ namespace FS
                     table   = sealed ? std::move(*sealed) : std::vector<std::byte>();
                 }
                 written = written && WriteBytes(out, table);
-                if (signing)
+                if (signing && written)
                 {
-                    // The header and the sealed table, as Open checks them; the table holds every chunk's tag.
+                    // The header and the sealed table, as Open checks them; the table holds every chunk's tag and
+                    // digest. The keys were checked above, so a failure here is the system's, reported below.
                     std::vector<std::byte> signedBytes = headerBytes;
                     signedBytes.insert(signedBytes.end(), table.begin(), table.end());
                     const std::optional<Crypto::EcdsaSignature> signature = Crypto::EcdsaSign(*signing, signedBytes);
-                    // Checked now, so keys that do not belong together never make an archive the game refuses.
-                    if (!signature || !Crypto::EcdsaVerify(*verification, signedBytes, *signature))
-                    {
-                        out.close();
-                        std::error_code ignored;
-                        std::filesystem::remove(temporary, ignored);
-                        LOGERROR("[Pack] ", label, ": the signing key is malformed or does not match the public key.");
-                        return false;
-                    }
-                    written = written && WriteBytes(out, *signature);
+                    written = signature.has_value() && WriteBytes(out, *signature);
                 }
                 out.seekp(0);
                 written = written && WriteBytes(out, headerBytes);

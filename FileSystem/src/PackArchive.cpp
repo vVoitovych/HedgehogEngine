@@ -301,15 +301,33 @@ namespace FS
             return nullptr;
         }
 
+        // One copy of the header, the table and the signature, which every check below and the decryption
+        // use: the file cannot change between the signature check and what is read.
+        const size_t           tableSize = static_cast<size_t>(header->TableSize);
+        const size_t           trailer   = signedArchive ? PACK_SIGNATURE_SIZE : 0;
+        std::vector<std::byte> frozen(PACK_HEADER_SIZE + tableSize + trailer);
+        if (!CopyMapped(frozen.data(), bytes.data(), PACK_HEADER_SIZE) ||
+            !CopyMapped(frozen.data() + PACK_HEADER_SIZE, bytes.data() + header->TableOffset, tableSize + trailer))
+        {
+            LOGERROR("[Pack] ", label, " cannot be opened: it cannot be read.");
+            return nullptr;
+        }
+        const std::vector<std::byte> parsedHeader = PackFormat::WriteHeader(*header);
+        if (!std::equal(parsedHeader.begin(), parsedHeader.end(), frozen.begin()))
+        {
+            LOGERROR("[Pack] ", label, " cannot be opened: it changed while it was being opened.");
+            return nullptr;
+        }
+        const std::span<const std::byte> frozenBytes(frozen);
+        const std::span<const std::byte> headerBytes = frozenBytes.first(PACK_HEADER_SIZE);
+        const std::span<const std::byte> sealedTable = frozenBytes.subspan(PACK_HEADER_SIZE, tableSize);
+
         std::shared_ptr<PackArchive> archive(new PackArchive(std::move(mapping)));
-        const std::span<const std::byte> sealedTable =
-            bytes.subspan(static_cast<size_t>(header->TableOffset), static_cast<size_t>(header->TableSize));
         if (signedArchive)
         {
-            // Before anything is decrypted: the header and the sealed table, which holds every chunk's tag.
-            std::vector<std::byte> signedBytes(bytes.begin(), bytes.begin() + PACK_HEADER_SIZE);
-            signedBytes.insert(signedBytes.end(), sealedTable.begin(), sealedTable.end());
-            if (!Crypto::EcdsaVerify(*verification, signedBytes, bytes.last(PACK_SIGNATURE_SIZE)))
+            // Before anything is decrypted: the header and the sealed table, which holds every chunk's tag and digest.
+            if (!Crypto::EcdsaVerify(*verification, frozenBytes.first(PACK_HEADER_SIZE + tableSize),
+                                     frozenBytes.last(PACK_SIGNATURE_SIZE)))
             {
                 LOGERROR("[Pack] ", label,
                          " cannot be opened: its signature does not match (signed with another key, or changed).");
@@ -331,7 +349,7 @@ namespace FS
 
             // A wrong key, or a change to the header or the table, fails here.
             const std::optional<std::vector<std::byte>> plain = Crypto::AesGcmDecrypt(
-                archive->m_ArchiveKey, PackFormat::TableNonce(), bytes.first(PACK_HEADER_SIZE), sealedTable);
+                archive->m_ArchiveKey, PackFormat::TableNonce(), headerBytes, sealedTable);
             if (!plain)
             {
                 LOGERROR("[Pack] ", label,
@@ -350,7 +368,7 @@ namespace FS
             return nullptr;
         }
 
-        archive->m_Entries   = std::move(table->Entries);
+        archive->m_Entries      = std::move(table->Entries);
         archive->m_ChunkTags    = std::move(table->ChunkTags);
         archive->m_ChunkDigests = std::move(table->ChunkDigests);
         archive->m_Signed       = signedArchive;
