@@ -6,6 +6,8 @@
 #include "test_cook_fixture.hpp"
 
 #include "ContentLoader/api/CompressedTexture.hpp"
+#include "FileSystem/api/PackArchive.hpp"
+#include "FileSystem/api/PathUtils.hpp"
 
 #include "HedgehogEngine/api/Terrain/TerrainData.hpp"
 
@@ -222,4 +224,35 @@ TEST_CASE("Package - an image that does not decode fails naming it, copying noth
     REQUIRE(result.Errors.size() == 1);
     CHECK(result.Errors[0] == "assets://Textures/crate_n.tga cannot be decoded as an image to compress.");
     CHECK(fixture.PackagedFiles().empty());
+}
+
+TEST_CASE("Package - packed, Game.hpak holds every compressed sibling with the bytes a loose package has")
+{
+    TextureFixture fixture;
+    REQUIRE(Cooker::PackageGame(fixture.Desc()).Errors.empty());
+    const std::vector<std::string> siblings = fixture.Siblings();
+    REQUIRE(siblings.size() == 4);
+    std::vector<std::string> looseBytes;
+    for (const std::string& file : siblings)
+    {
+        std::ifstream in(fixture.Out.Path() / file, std::ios::binary);
+        looseBytes.emplace_back(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+
+    const StagingCleanup staging{ Cooker::PackageStagingDir(fixture.Out.Path()) };
+    Cooker::PackageDesc  desc = fixture.Desc();
+    desc.Pack                 = true;
+    const Cooker::PackageResult packed = Cooker::PackageGame(desc);
+    REQUIRE(packed.Errors.empty());
+    CHECK(fixture.Siblings().empty()); // none loose
+
+    const auto archive = FS::PackArchive::Open(fixture.Out.Path() / FS::PACKAGE_ARCHIVE_NAME);
+    REQUIRE(archive != nullptr);
+    for (size_t i = 0; i < siblings.size(); ++i)
+    {
+        CAPTURE(siblings[i]);
+        const auto read = archive->Read(siblings[i]);
+        REQUIRE(read.has_value());
+        CHECK(std::string(reinterpret_cast<const char*>(read->data()), read->size()) == looseBytes[i]);
+    }
 }

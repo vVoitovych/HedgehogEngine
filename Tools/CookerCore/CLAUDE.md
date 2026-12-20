@@ -15,7 +15,8 @@ the Cooker and the Editor hold the texture encoder, never the game).
 - Package layout mirrors the runtime mounts: `engine://X` and `project://X` at `<out>/X`, `assets://X` at
   `<out>/Assets/X` (`ToPackagePath`, which refuses `..` leaving a mount).
 - `<out>/manifest.yaml` (path, size, FNV-1a 64 hash) makes cooks incremental: only changed or missing files are copied,
-  and files no longer referenced are removed. The package holds the closure and nothing else.
+  and files no longer referenced are removed. The package holds the closure and nothing else (with `Pack`, the
+  staging folder does; see Package).
 - Engine shaders are recompiled first when a `.spv` is missing or older (`CompileEngineShaders`, glslc from
   `ThirdParty/glslc` unless `--glslc`); without sources or glslc they ship as last compiled, with a warning.
 
@@ -25,6 +26,17 @@ the Cooker and the Editor hold the texture encoder, never the game).
 the game links here**) + `LICENCE_FILES`, then cook, then `FindForbiddenPackageFiles`: an editor, Cooker or test
 exe, `.pdb`/`.ilk`/`.lib`, `DialogueWindows.dll`, anything named imgui, or a GLSL source fails the package.
 `AllScenes` cooks every scene in `Assets/Scenes`.
+
+`PackageDesc::Pack` (off by default) puts content into `<out>/Game.hpak`. Content is cooked incrementally into
+`PackageStagingDir(out)` (`<out>.cook`, beside the package; it belongs to the Cooker and stays when packaging goes
+back to loose). The archive is rewritten unless `archive.stamp` there says it was last written from the staging
+folder as it is now (the staging manifest's hash and the archive's size), so an interrupted pack or a replaced archive
+is fixed by the next one. The archive is written **before** the runtime files and licences are cooked into `<out>`:
+that cook removes the content an earlier loose package's manifest lists, and the folders it emptied, and nothing else.
+A packed package may then hold only those files, `Game.hpak`, `manifest.yaml` and `Logs/` (a crashed run's log); any
+other file fails it. A plan error fails a packed package before anything is written. A successful loose package
+removes a `Game.hpak` left by a packed one (it would win over the loose files). The archive is plain until the
+encryption tickets wire a key in.
 
 ## Texture compression (`TextureCompression.hpp`)
 

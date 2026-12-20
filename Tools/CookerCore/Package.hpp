@@ -50,6 +50,9 @@ namespace Cooker
         std::filesystem::path    Glslc;       // empty: the engine's own
         bool                     AllScenes = false; // every scene of Assets/Scenes too (ListProjectScenes)
         bool                     CompressTextures = true; // a DDS sibling for every material and terrain map
+        // Content goes into OutDir/Game.hpak, not loose: it is cooked incrementally into
+        // PackageStagingDir(OutDir) (holding its own manifest), then packed. Runtime files and licences stay loose.
+        bool                     Pack = false;
     };
 
     struct PackageResult
@@ -57,9 +60,10 @@ namespace Cooker
         size_t                   Files           = 0; // in the package, the manifest left out
         size_t                   Copied          = 0;
         size_t                   Unchanged       = 0;
-        size_t                   Removed         = 0;
+        size_t                   Removed         = 0; // with Pack, these three add up the staging folder and OutDir
         size_t                   ShadersCompiled = 0;
         size_t                   TexturesCompressed = 0;
+        bool                     ArchiveWritten = false; // Pack only: Game.hpak was (re)written this time
         std::vector<std::string> Errors; // empty when the package is complete
         std::vector<std::string> Warnings;
     };
@@ -67,9 +71,23 @@ namespace Cooker
     // Makes OutDir a playable game: compiles stale engine shaders, builds the cook plan with
     // GAME_RUNTIME_FILES from BinariesDir and LICENCE_FILES from EngineRoot added (a missing one is
     // an error naming it), cooks it incrementally (the manifest covers every file, so a second
-    // package copies only what changed and removes what is gone), then refuses a package holding anything FindForbiddenPackageFiles finds. Any
-    // error before the cook leaves OutDir as it was.
+    // package copies only what changed and removes what is gone), then refuses a package holding
+    // anything FindForbiddenPackageFiles finds. Any error before the cook leaves OutDir as it was.
+    //
+    // With Pack, content is cooked into PackageStagingDir(OutDir) and Game.hpak is written from it
+    // unless the archive is already the one last written from the staging folder as it is now (a stamp
+    // there records that archive's size and the staging manifest's hash). The archive is written
+    // before the runtime files are cooked, so a failed write leaves a loose package playable. Files an
+    // earlier loose package left are then removed through its manifest, with the folders that emptied;
+    // no other file or folder is touched. OutDir may then hold only the runtime files, the licences,
+    // Game.hpak, the manifest and Game.exe's Logs folder; any other file fails the package.
+    // Without Pack, a successful package removes a Game.hpak an earlier packed one left.
     [[nodiscard]] PackageResult PackageGame(const PackageDesc& desc);
+
+    // Where a packed package's content is cooked before it is packed: a folder beside outDir, named
+    // after it with ".cook" added (Build/Game -> Build/Game.cook). Absolute; empty for a drive root,
+    // which has nowhere beside it.
+    [[nodiscard]] std::filesystem::path PackageStagingDir(const std::filesystem::path& outDir);
 
     // Files under outDir no game may ship: the editor, the Cooker, a test executable, debug files
     // (.pdb, .ilk), static libraries, DialogueWindows.dll, anything named imgui, and GLSL sources.
