@@ -195,3 +195,23 @@ TEST_CASE("Cooker - two different files for one package path fail the cook namin
     CHECK(std::count_if(same.Files.begin(), same.Files.end(),
                         [](const Cooker::CookFile& file) { return file.Target == std::filesystem::path("Engine.yaml"); }) == 1);
 }
+TEST_CASE("Cooker - an asset renamed only in case stays in the package with its new bytes")
+{
+    FixtureProject fixture;
+    REQUIRE(Cooker::CookPackage(Cooker::BuildCookPlan(fixture.Project.Path()), fixture.Out.Path()).Errors.empty());
+
+    fixture.RenameCrateInCase("o crate, renamed\n");
+    const Cooker::CookResult result = Cooker::CookPackage(Cooker::BuildCookPlan(fixture.Project.Path()), fixture.Out.Path());
+    REQUIRE(result.Errors.empty());
+    CHECK(result.Removed == 0);
+
+    // On NTFS both spellings are the one file the cook just copied.
+    std::ifstream model(fixture.Out.Path() / "Assets/Models/Crate.obj", std::ios::binary);
+    REQUIRE(model);
+    CHECK(std::string(std::istreambuf_iterator<char>(model), {}) == "o crate, renamed\n");
+
+    std::ifstream     manifestFile(fixture.Out.Path() / Cooker::MANIFEST_FILE_NAME, std::ios::binary);
+    const std::string manifest(std::istreambuf_iterator<char>(manifestFile), {});
+    CHECK(manifest.find("Assets/Models/Crate.obj") != std::string::npos);
+    CHECK(manifest.find("Assets/Models/crate.obj") == std::string::npos);
+}

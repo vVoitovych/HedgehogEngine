@@ -11,6 +11,7 @@
 
 #include "FileSystem/api/FileSystem.hpp"
 #include "FileSystem/api/FileSystemManager.hpp"
+#include "FileSystem/api/PackArchive.hpp"
 #include "FileSystem/api/PathUtils.hpp"
 
 #include "ContentLoader/api/TextureLoader.hpp"
@@ -382,11 +383,18 @@ namespace Cooker
                 ++result.TexturesCompressed;
         }
 
-        // Files an earlier cook packaged that the project no longer references.
+        // Files an earlier cook packaged that the project no longer references. A path written this
+        // time under another case (an asset renamed only in case) is the same file on NTFS, just
+        // copied over: removing it would remove that copy.
+        std::set<std::string> writtenKeys;
+        for (const auto& [path, entry] : written)
+            writtenKeys.insert(FS::MakePackKey(path).value_or(path));
         for (const auto& [path, entry] : previous)
         {
+            if (written.contains(path) || writtenKeys.contains(FS::MakePackKey(path).value_or(path)))
+                continue;
             std::error_code error;
-            if (!written.contains(path) && std::filesystem::remove(outDir / path, error))
+            if (std::filesystem::remove(outDir / path, error))
                 ++result.Removed;
         }
 
