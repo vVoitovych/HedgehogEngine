@@ -22,10 +22,13 @@ The editor-free game loop. `Game/` (`Game.exe`: a console in Debug, a window in 
 
 ## Game.exe
 
-`Game.exe [--frames N] [--project <folder>]`. The project is the nearest `Project.yaml` above the exe (a package),
-else the dev tree's `Projects/FeatureTest`, or `--project` (set through `FS::SetProjectRootDirectory`, so engine files
-still come from the engine root). Exits nonzero if the game does not start or on any Vulkan validation error.
-Logs average FPS on shutdown.
+`Game.exe [--frames N] [--project <folder>]`. A `Game.hpak` (`FS::PACKAGE_ARCHIVE_NAME`) beside the exe is the
+whole game: `main` opens it and calls `FS::SetPackageArchive` before `GameRuntime::Init`, so every mount reads from
+it and no content file is needed on disk. A present but unreadable archive exits nonzero and never falls back to loose
+files, and `--project` beside one is refused. Without one, the project is the nearest `Project.yaml` above the exe (a
+package), else the dev tree's `Projects/FeatureTest`, or `--project` (set through `FS::SetProjectRootDirectory`, so
+engine files still come from the engine root). Exits nonzero if the game does not start or on any Vulkan validation
+error. Logs average FPS on shutdown.
 
 `--game-mode` passes a fixed 1/60 s `FixedFrameTime`, so its runs are reproducible.
 
