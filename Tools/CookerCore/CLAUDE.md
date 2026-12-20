@@ -26,6 +26,14 @@ the game links here**) + `LICENCE_FILES`, then cook, then `FindForbiddenPackageF
 exe, `.pdb`/`.ilk`/`.lib`, `DialogueWindows.dll`, anything named imgui, or a GLSL source fails the package.
 `AllScenes` cooks every scene in `Assets/Scenes`.
 
+`PackageDesc::Pack` (off by default) puts content into `<out>/Game.hpak`: it is cooked incrementally into
+`PackageStagingDir(out)` (`<out>.cook`, beside the package, with its own manifest), and the archive is rewritten only
+when that cook changed something or the archive is missing. Runtime files and licences stay loose, cooked into `<out>`
+with its manifest, so packing over a loose package removes exactly the content its manifest lists and nothing else. A
+packed package may then hold only those, `Game.hpak` and `manifest.yaml`; any other file fails it. A loose package
+removes a `Game.hpak` left by a packed one (it would win over the loose files). The archive is plain until the
+encryption tickets wire a key in.
+
 ## Texture compression (`TextureCompression.hpp`)
 
 `CompressTexture(rgba, w, h, encoding)`: full mip chain (box filter; linear light for Color, renormalized for Normal),
