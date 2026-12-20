@@ -1,10 +1,12 @@
 #include "FileSystem/api/PackArchive.hpp"
 
+#include "Crypto.hpp"
 #include "PackFormat.hpp"
 
 #include "Logger/api/Logger.hpp"
 
 #include <algorithm>
+#include <cassert>
 #include <cstdint>
 #include <exception>
 #include <fstream>
@@ -42,8 +44,25 @@ namespace FS
             return static_cast<bool>(out);
         }
 
-        // Appends source to out; its byte count in size. False when it cannot be read.
-        bool CopyFile(std::ofstream& out, const std::filesystem::path& source, uint64_t& size)
+        // The archive key chunks are sealed with, and the tags of the chunks sealed so far.
+        class Sealing
+        {
+        public:
+            Sealing() = default;
+            ~Sealing() { Crypto::Wipe(Key); }
+            Sealing(const Sealing&)            = delete;
+            Sealing& operator=(const Sealing&) = delete;
+            Sealing(Sealing&&)                 = delete;
+            Sealing& operator=(Sealing&&)      = delete;
+
+            PackKey                Key{};
+            std::vector<std::byte> Tags;
+        };
+
+        // Appends source to out, its chunks sealed from firstChunk on when sealing is given; its byte count
+        // in size. False when it cannot be read or a chunk cannot be sealed.
+        bool CopyFile(std::ofstream& out, const std::filesystem::path& source, uint64_t firstChunk, Sealing* sealing,
+                      uint64_t& size)
         {
             std::error_code error;
             if (!std::filesystem::is_regular_file(source, error))
@@ -61,11 +80,31 @@ namespace FS
             {
                 in.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
                 const std::streamsize count = in.gcount();
-                if (count > 0)
+                if (count <= 0)
+                {
+                    continue;
+                }
+                if (sealing)
+                {
+                    // Each read but the last fills the buffer, so one read is one chunk: a short read anywhere
+                    // else would seal two pieces under one nonce.
+                    assert(size % PACK_CHUNK_SIZE == 0 && "a chunk was sealed short of the file's end");
+                    const uint64_t                          index  = firstChunk + size / PACK_CHUNK_SIZE;
+                    const PackFormat::Nonce                 nonce  = PackFormat::ChunkNonce(index);
+                    const std::optional<std::vector<std::byte>> sealed = Crypto::AesGcmEncrypt(
+                        sealing->Key, nonce, {}, std::as_bytes(std::span(buffer.data(), static_cast<size_t>(count))));
+                    if (!sealed)
+                    {
+                        return false;
+                    }
+                    out.write(reinterpret_cast<const char*>(sealed->data()), count);
+                    sealing->Tags.insert(sealing->Tags.end(), sealed->end() - PACK_TAG_SIZE, sealed->end());
+                }
+                else
                 {
                     out.write(buffer.data(), count);
-                    size += static_cast<uint64_t>(count);
                 }
+                size += static_cast<uint64_t>(count);
             }
             return in.eof() && static_cast<bool>(out);
         }
@@ -79,7 +118,7 @@ namespace FS
     namespace
     {
         bool WriteArchive(const std::vector<std::pair<std::string, std::filesystem::path>>& files,
-                          const std::filesystem::path& target, const std::string& label)
+                          const std::filesystem::path& target, const PackKey* key, const std::string& label)
         {
             if (files.size() > UINT32_MAX)
             {
@@ -130,6 +169,26 @@ namespace FS
                 }
             }
 
+            PackFormat::Header header;
+            std::optional<Sealing> sealing;
+            if (key)
+            {
+                header.Flags = PACK_FLAG_ENCRYPTED;
+                std::optional<PackKey> archiveKey;
+                if (Crypto::RandomBytes(header.Id))
+                {
+                    archiveKey = PackFormat::DeriveArchiveKey(*key, header.Id);
+                }
+                if (!archiveKey)
+                {
+                    LOGERROR("[Pack] ", label, ": no archive key could be made.");
+                    return false;
+                }
+                sealing.emplace();
+                sealing->Key = *archiveKey;
+                Crypto::Wipe(*archiveKey);
+            }
+
             std::filesystem::path temporary = target;
             temporary += ".tmp";
             std::vector<PackEntry> entries;
@@ -141,14 +200,14 @@ namespace FS
                     LOGERROR("[Pack] ", Describe(temporary), " cannot be written.");
                     return false;
                 }
-                bool written = WriteBytes(out, PackFormat::WriteHeader(0, 0)); // replaced once the table is known
+                bool written = WriteBytes(out, PackFormat::WriteHeader(header)); // replaced once the table is known
 
                 uint64_t offset = PACK_HEADER_SIZE;
                 uint64_t chunk  = 0;
                 for (const Pending& file : pending)
                 {
                     uint64_t size = 0;
-                    if (!CopyFile(out, file.Source, size))
+                    if (!CopyFile(out, file.Source, chunk, sealing ? &*sealing : nullptr, size))
                     {
                         out.close();
                         std::error_code ignored;
@@ -161,10 +220,23 @@ namespace FS
                     chunk  += PackFormat::ChunkCount(size);
                 }
 
-                const std::vector<std::byte> table = PackFormat::WriteTable(entries);
+                const std::span<const std::byte> tags = sealing ? std::span<const std::byte>(sealing->Tags)
+                                                                : std::span<const std::byte>();
+                std::vector<std::byte>           table = PackFormat::WriteTable(entries, tags);
+                header.TableOffset                    = offset;
+                header.TableSize                      = table.size() + (sealing ? PACK_TAG_SIZE : 0);
+                const std::vector<std::byte> headerBytes = PackFormat::WriteHeader(header);
+                if (sealing)
+                {
+                    // The header is the table's associated data, so neither can change without the other failing.
+                    std::optional<std::vector<std::byte>> sealed =
+                        Crypto::AesGcmEncrypt(sealing->Key, PackFormat::TableNonce(), headerBytes, table);
+                    written = written && sealed.has_value();
+                    table   = sealed ? std::move(*sealed) : std::vector<std::byte>();
+                }
                 written = written && WriteBytes(out, table);
                 out.seekp(0);
-                written = written && WriteBytes(out, PackFormat::WriteHeader(offset, table.size()));
+                written = written && WriteBytes(out, headerBytes);
                 out.close();
                 if (!written || !out)
                 {
@@ -190,10 +262,20 @@ namespace FS
 
     bool PackWriter::Write(const std::filesystem::path& target) const
     {
+        return WriteWith(target, nullptr);
+    }
+
+    bool PackWriter::Write(const std::filesystem::path& target, const PackKey& key) const
+    {
+        return WriteWith(target, &key);
+    }
+
+    bool PackWriter::WriteWith(const std::filesystem::path& target, const PackKey* key) const
+    {
         const std::string label = Describe(target);
         try
         {
-            return WriteArchive(m_Files, target, label);
+            return WriteArchive(m_Files, target, key, label);
         }
         catch (const std::exception& exception)
         {

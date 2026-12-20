@@ -69,13 +69,23 @@ not. Temporary key buffers are wiped. FileSystemTest compiles it directly.
 The `.hpak` format (layout in `Docs/Assets.md`), defined once for both sides; `src/PackFormat` holds the byte layout.
 
 - `PackWriter::Add(path, source)` then `Write(target)`: entries are sorted by `MakePackKey`, so equal input gives
-  equal bytes. It writes to `<target>.tmp` and then renames over `target`, so a failure leaves the old archive as it
-  was. A bad path, two paths equal ignoring case, a file that is also a folder (`a` and `a/b`), or an unreadable
-  source fails with a log, and so does replacing an archive that any process has open. One writer per target.
+  equal bytes in a plain archive. It writes to `<target>.tmp` and then renames over `target`, so a failure leaves the
+  old archive as it was. A bad path, two paths equal ignoring case, a file that is also a folder (`a` and `a/b`), or
+  an unreadable source fails with a log, and so does replacing an archive that any process has open. One writer per
+  target.
 - `PackArchive::Open(path)` returns a `shared_ptr<const PackArchive>`, or null with a log. The file is mapped
   read-only and opened without write sharing. Every method is const and safe from any thread. `Find`, `List`, `Read`
-  and `OpenReader` log nothing, and a reader keeps its archive alive. A disk error under the mapping is a read error
-  (nullopt), not a crash.
+  and `OpenReader` log nothing (but for a chunk that fails to authenticate, below), and a reader keeps its archive
+  alive. A disk error under the mapping is a read error (nullopt), not a crash.
+- Encrypted archives: `PackWriter::Write(target, key)` and `PackArchive::Open(path, key)` with a `PackKey` (256 bits).
+  A random archive ID in the header and HMAC-SHA256 derive the archive's own key, so chunk and table nonces are
+  counters that never repeat under one key (a new ID per write: encrypted writes are not byte-equal). Chunks are
+  sealed one by one, ciphertext as long as plaintext and tags in the table; the table is sealed with the header as
+  associated data. Open with the wrong key, a key for a plain archive or none for an encrypted one, or of a changed
+  header or table, fails with a log; a changed or swapped chunk fails only the read reaching it, logged (the one log
+  `Read` and a reader make). A reader decrypts one chunk at a time and holds it. The derived key is wiped with the
+  archive (`Crypto::Wipe`). The archive and mount tests run plain and encrypted; malformed encrypted tables are
+  tested by resealing them with the test key.
 - `MakePackKey`: backslashes become slashes; `.`, `..` and repeated slashes fold; ASCII letters are lowered. An empty
   path, a rooted one, one holding `:`, or one that leaves the root has no key.
 - Windows only: the mapping uses Win32.

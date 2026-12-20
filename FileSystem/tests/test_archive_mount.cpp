@@ -36,6 +36,31 @@ namespace
         return std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size());
     }
 
+    // The two ways an archive is written, for tests that must pass both.
+    struct Plain
+    {
+        static constexpr bool ENCRYPTED = false;
+    };
+    struct Encrypted
+    {
+        static constexpr bool ENCRYPTED = true;
+    };
+
+    FS::PackKey TestKey()
+    {
+        FS::PackKey key{};
+        key.fill(std::byte{ 0x5A });
+        return key;
+    }
+
+    // Writes writer to target, encrypted with TestKey() when asked, and opens it the same way.
+    std::shared_ptr<const PackArchive> WriteAndOpen(const FS::PackWriter& writer, const std::filesystem::path& target,
+                                                    bool encrypted)
+    {
+        REQUIRE(encrypted ? writer.Write(target, TestKey()) : writer.Write(target));
+        return encrypted ? PackArchive::Open(target, TestKey()) : PackArchive::Open(target);
+    }
+
     // One folder of content and the archive packed from it, each mountable on its own.
     struct MountFixture
     {
@@ -43,7 +68,8 @@ namespace
         TempDir                            Output;
         std::shared_ptr<const PackArchive> Archive;
 
-        MountFixture()
+        // The archive is encrypted with a fixed key when encrypted is set.
+        explicit MountFixture(bool encrypted = false)
         {
             const std::array<std::pair<const char*, std::string>, 4> files = { {
                 { "readme.txt", "hello" },
@@ -57,8 +83,7 @@ namespace
                 writer.Add(path, Content.WriteFile(path, content));
             }
             const std::filesystem::path target = Output.Path() / "Game.hpak";
-            REQUIRE(writer.Write(target));
-            Archive = PackArchive::Open(target);
+            Archive = WriteAndOpen(writer, target, encrypted);
             REQUIRE(Archive);
         }
 
@@ -152,11 +177,16 @@ TEST_CASE("A folder and its archive answer the same reads, queries, listings and
     {
         CheckMountedContent(*fixture.MountArchive());
     }
+    SUBCASE("encrypted archive")
+    {
+        const MountFixture encrypted(true);
+        CheckMountedContent(*encrypted.MountArchive());
+    }
 }
 
-TEST_CASE("An archive mount is read-only and has no disk paths or write times")
+TEST_CASE_TEMPLATE("An archive mount is read-only and has no disk paths or write times", Mode, Plain, Encrypted)
 {
-    MountFixture fixture;
+    MountFixture fixture(Mode::ENCRYPTED);
     const auto   files = fixture.MountArchive();
 
     CHECK_FALSE(files->WriteTextFile("assets://readme.txt", "changed"));
@@ -175,9 +205,9 @@ TEST_CASE("An archive mount is read-only and has no disk paths or write times")
     CHECK(fileSystem.GetAliases() == std::vector<std::string>{ "assets://" });
 }
 
-TEST_CASE("An archive mounted from a folder inside it")
+TEST_CASE_TEMPLATE("An archive mounted from a folder inside it", Mode, Plain, Encrypted)
 {
-    MountFixture fixture;
+    MountFixture fixture(Mode::ENCRYPTED);
     const auto   files = fixture.MountArchive("scenes://", "Scenes");
 
     CHECK(files->ReadTextFile("scenes://Main.yaml") == "scene: main");
@@ -203,12 +233,11 @@ TEST_CASE("An archive mounted from a folder inside it")
     }
 }
 
-TEST_CASE("An empty archive mounts at its root as an empty folder")
+TEST_CASE_TEMPLATE("An empty archive mounts at its root as an empty folder", Mode, Plain, Encrypted)
 {
-    TempDir output;
-    const std::filesystem::path target = output.Path() / "Empty.hpak";
-    REQUIRE(FS::PackWriter{}.Write(target));
-    const std::shared_ptr<const PackArchive> archive = PackArchive::Open(target);
+    TempDir                                  output;
+    const std::shared_ptr<const PackArchive> archive =
+        WriteAndOpen(FS::PackWriter{}, output.Path() / "Empty.hpak", Mode::ENCRYPTED);
     REQUIRE(archive);
 
     FileSystem fileSystem;
@@ -219,18 +248,16 @@ TEST_CASE("An empty archive mounts at its root as an empty folder")
     CHECK_FALSE(fileSystem.RegisterArchive("other://", archive, "Scenes"));
 }
 
-TEST_CASE("Archive folders whose names differ only in case are one folder")
+TEST_CASE_TEMPLATE("Archive folders whose names differ only in case are one folder", Mode, Plain, Encrypted)
 {
     TempDir content;
     TempDir output;
     FS::PackWriter writer;
     writer.Add("Scenes/A.yaml", content.WriteFile("a.txt", "a"));
     writer.Add("scenes/B.yaml", content.WriteFile("b.txt", "b"));
-    const std::filesystem::path target = output.Path() / "Case.hpak";
-    REQUIRE(writer.Write(target));
-
     FileSystem fileSystem;
-    REQUIRE(fileSystem.RegisterArchive("assets://", PackArchive::Open(target)));
+    const auto archive = WriteAndOpen(writer, output.Path() / "Case.hpak", Mode::ENCRYPTED);
+    REQUIRE(fileSystem.RegisterArchive("assets://", archive));
     // Named as the entry that sorts first by key spells it.
     CHECK(fileSystem.ListDirectory("assets://") == std::vector<DirectoryEntry>{ { "Scenes", true } });
     const std::vector<DirectoryEntry> scenes = { { "A.yaml", false }, { "B.yaml", false } };
@@ -239,9 +266,9 @@ TEST_CASE("Archive folders whose names differ only in case are one folder")
     CHECK(fileSystem.ReadTextFile("assets://Scenes/B.yaml") == "b");
 }
 
-TEST_CASE("RegisterArchive refuses bad aliases, archives and prefixes")
+TEST_CASE_TEMPLATE("RegisterArchive refuses bad aliases, archives and prefixes", Mode, Plain, Encrypted)
 {
-    MountFixture fixture;
+    MountFixture fixture(Mode::ENCRYPTED);
     FileSystem   fileSystem;
 
     CHECK_FALSE(fileSystem.RegisterArchive("assets", fixture.Archive));

@@ -1,10 +1,15 @@
 #include "doctest/doctest/doctest.h"
 
 #include "FileSystem/api/PackArchive.hpp"
+#include "FileSystem/src/Crypto.hpp"
+#include "Logger/api/Logger.hpp"
 #include "test_helpers.hpp"
 
+#include <array>
+#include <atomic>
 #include <cstring>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <span>
 #include <string>
@@ -56,11 +61,34 @@ namespace
         }
     }
 
-    // One archive holding the round-trip files, written into a fresh TempDir.
+    // A key for the encrypted cases: bytes 1 to 32.
+    FS::PackKey MakeKey(unsigned first = 1)
+    {
+        FS::PackKey key{};
+        for (size_t i = 0; i < key.size(); ++i)
+        {
+            key[i] = static_cast<std::byte>(first + i);
+        }
+        return key;
+    }
+
+    // The two ways an archive is written, for tests that must pass both.
+    struct Plain
+    {
+        static constexpr bool ENCRYPTED = false;
+    };
+    struct Encrypted
+    {
+        static constexpr bool ENCRYPTED = true;
+    };
+
+    // One archive holding the round-trip files, written into a fresh TempDir, encrypted with MakeKey()
+    // when asked.
     struct PackFixture
     {
         TempDir               Dir;
         std::filesystem::path Archive = Dir.Path() / "Game.hpak";
+        bool                  IsEncrypted;
 
         const std::vector<std::pair<std::string, std::string>> Files = {
             { "Empty.txt", "" },
@@ -70,7 +98,8 @@ namespace
             { UTF8_NAME, Pattern(1000, 3) }, // UTF-8 name
         };
 
-        PackFixture()
+        explicit PackFixture(bool encrypted = false)
+            : IsEncrypted(encrypted)
         {
             PackWriter writer;
             int        index = 0;
@@ -78,15 +107,21 @@ namespace
             {
                 writer.Add(path, Dir.WriteFile("sources/" + std::to_string(index++) + ".src", content));
             }
-            REQUIRE(writer.Write(Archive));
+            REQUIRE(IsEncrypted ? writer.Write(Archive, MakeKey()) : writer.Write(Archive));
+        }
+
+        // The archive, opened as it was written.
+        [[nodiscard]] std::shared_ptr<const PackArchive> Open() const
+        {
+            return IsEncrypted ? PackArchive::Open(Archive, MakeKey()) : PackArchive::Open(Archive);
         }
     };
 }
 
-TEST_CASE("PackArchive - every file reads back byte for byte, whole and in pieces")
+TEST_CASE_TEMPLATE("PackArchive - every file reads back byte for byte, whole and in pieces", Mode, Plain, Encrypted)
 {
-    PackFixture fixture;
-    const std::shared_ptr<const PackArchive> archive = PackArchive::Open(fixture.Archive);
+    PackFixture fixture(Mode::ENCRYPTED);
+    const std::shared_ptr<const PackArchive> archive = fixture.Open();
     REQUIRE(archive != nullptr);
     CHECK(archive->List().size() == fixture.Files.size());
     CHECK_FALSE(std::filesystem::exists(fixture.Archive.string() + ".tmp"));
@@ -130,12 +165,13 @@ TEST_CASE("PackArchive - every file reads back byte for byte, whole and in piece
     }
 }
 
-TEST_CASE("PackArchive - entries are sorted, chunks are numbered across the archive, and a reader keeps it alive")
+TEST_CASE_TEMPLATE("PackArchive - entries are sorted, chunks are numbered across it, and a reader keeps it alive",
+                   Mode, Plain, Encrypted)
 {
-    PackFixture fixture;
+    PackFixture fixture(Mode::ENCRYPTED);
     std::unique_ptr<FS::FileReader> reader;
     {
-        const std::shared_ptr<const PackArchive> archive = PackArchive::Open(fixture.Archive);
+        const std::shared_ptr<const PackArchive> archive = fixture.Open();
         REQUIRE(archive != nullptr);
         const std::vector<FS::PackEntry>& entries = archive->List();
         std::vector<std::string>          paths;
@@ -157,10 +193,11 @@ TEST_CASE("PackArchive - entries are sorted, chunks are numbered across the arch
     CHECK(static_cast<char>(buffer[0]) == 'x');
 }
 
-TEST_CASE("PackArchive - lookup ignores case and folds separators, '.', '..' and repeated slashes")
+TEST_CASE_TEMPLATE("PackArchive - lookup ignores case and folds separators, '.', '..' and repeated slashes",
+                   Mode, Plain, Encrypted)
 {
-    PackFixture fixture;
-    const std::shared_ptr<const PackArchive> archive = PackArchive::Open(fixture.Archive);
+    PackFixture fixture(Mode::ENCRYPTED);
+    const std::shared_ptr<const PackArchive> archive = fixture.Open();
     REQUIRE(archive != nullptr);
     const FS::PackEntry* multi = archive->Find("Data/Multi.bin");
     REQUIRE(multi != nullptr);
@@ -301,8 +338,13 @@ TEST_CASE("PackArchive - a truncated, foreign or out-of-range archive fails to o
     }
     {
         std::string bytes = good;
-        Poke<uint32_t>(bytes, 8, 1);
+        Poke<uint32_t>(bytes, 8, 2);
         cases.emplace_back("unknown flag", bytes);
+    }
+    {
+        std::string bytes = good;
+        Poke<uint32_t>(bytes, 8, FS::PACK_FLAG_ENCRYPTED);
+        cases.emplace_back("marked encrypted, opened with no key", bytes);
     }
     {
         std::string bytes = good;
@@ -355,10 +397,10 @@ TEST_CASE("PackArchive - a truncated, foreign or out-of-range archive fails to o
     CHECK(PackArchive::Open(broken) != nullptr); // the same bytes, untouched, open
 }
 
-TEST_CASE("PackArchive - threads reading at once each get the right bytes")
+TEST_CASE_TEMPLATE("PackArchive - threads reading at once each get the right bytes", Mode, Plain, Encrypted)
 {
-    PackFixture fixture;
-    const std::shared_ptr<const PackArchive> archive = PackArchive::Open(fixture.Archive);
+    PackFixture fixture(Mode::ENCRYPTED);
+    const std::shared_ptr<const PackArchive> archive = fixture.Open();
     REQUIRE(archive != nullptr);
 
     constexpr int     THREADS = 8;
@@ -396,11 +438,12 @@ TEST_CASE("PackArchive - threads reading at once each get the right bytes")
     CHECK(failures == std::vector<int>(THREADS, 0));
 }
 
-TEST_CASE("PackWriter - an archive that is open cannot be replaced, and stays as it was")
+TEST_CASE_TEMPLATE("PackWriter - an archive that is open cannot be replaced, and stays as it was",
+                   Mode, Plain, Encrypted)
 {
-    PackFixture fixture;
+    PackFixture fixture(Mode::ENCRYPTED);
     const std::string                        before  = ReadWhole(fixture.Archive);
-    const std::shared_ptr<const PackArchive> archive = PackArchive::Open(fixture.Archive);
+    const std::shared_ptr<const PackArchive> archive = fixture.Open();
     REQUIRE(archive != nullptr);
 
     PackWriter writer;
@@ -409,4 +452,270 @@ TEST_CASE("PackWriter - an archive that is open cannot be replaced, and stays as
     CHECK(ReadWhole(fixture.Archive) == before);
     CHECK_FALSE(std::filesystem::exists(fixture.Archive.string() + ".tmp"));
     CHECK(archive->Read("One.bin").has_value()); // the open archive still reads
+}
+
+namespace
+{
+    // Counts the errors logged while it lives.
+    class ErrorCount
+    {
+    public:
+        ErrorCount()
+            : m_Sink(EngineLogger::Logger::Instance().AddSink(
+                  [this](EngineLogger::LogLevel level, const std::string&) {
+                if (level == EngineLogger::LogLevel::Error)
+                {
+                    ++m_Count;
+                }
+            }))
+        {
+        }
+        ~ErrorCount() { EngineLogger::Logger::Instance().RemoveSink(m_Sink); }
+        ErrorCount(const ErrorCount&)            = delete;
+        ErrorCount& operator=(const ErrorCount&) = delete;
+
+        // The errors since the last call.
+        int Take() { return m_Count.exchange(0); }
+
+    private:
+        std::atomic<int> m_Count{ 0 };
+        int              m_Sink = 0;
+    };
+}
+
+TEST_CASE("PackArchive - an encrypted archive shows no file name or text")
+{
+    TempDir                   dir;
+    const std::string         secretName = "Scenes/SecretLevel.yaml";
+    const std::string         secretText = "player_health: 100 # the boss hides behind the waterfall";
+    PackWriter                writer;
+    writer.Add(secretName, dir.WriteFile("level.src", secretText));
+    writer.Add("Scripts/Boss.lua", dir.WriteFile("boss.src", std::string(200000, 'a') + secretText));
+    REQUIRE(writer.Write(dir.Path() / "plain.hpak"));
+    REQUIRE(writer.Write(dir.Path() / "sealed.hpak", MakeKey()));
+
+    const std::string plain  = ReadWhole(dir.Path() / "plain.hpak");
+    const std::string sealed = ReadWhole(dir.Path() / "sealed.hpak");
+    CHECK(plain.find("SecretLevel") != std::string::npos); // the check below would see them
+    CHECK(plain.find("waterfall") != std::string::npos);
+    for (const char* needle :
+         { "SecretLevel", "Scenes", "Boss.lua", "Scripts", "waterfall", "player_health", "aaaaaaaa" })
+    {
+        CAPTURE(needle);
+        CHECK(sealed.find(needle) == std::string::npos);
+    }
+
+    const auto archive = PackArchive::Open(dir.Path() / "sealed.hpak", MakeKey());
+    REQUIRE(archive != nullptr);
+    CHECK(ToString(*archive->Read(secretName)) == secretText);
+
+    // A second encrypted write of the same input picks a new archive ID, so its bytes differ.
+    REQUIRE(writer.Write(dir.Path() / "again.hpak", MakeKey()));
+    CHECK(ReadWhole(dir.Path() / "again.hpak") != sealed);
+    CHECK(PackArchive::Open(dir.Path() / "again.hpak", MakeKey()) != nullptr);
+}
+
+TEST_CASE("PackArchive - a changed header, table or data byte, swapped chunks or a wrong key fail with a log")
+{
+    PackFixture       fixture(true);
+    const std::string good = ReadWhole(fixture.Archive);
+    uint64_t          tableOffset = 0;
+    std::memcpy(&tableOffset, good.data() + 16, sizeof(tableOffset));
+    const auto broken = fixture.Dir.Path() / "Broken.hpak";
+
+    uint64_t exactOffset = 0, multiOffset = 0;
+    {
+        const auto archive = fixture.Open();
+        REQUIRE(archive != nullptr);
+        exactOffset = archive->Find("Data/Exact.bin")->Offset;
+        multiOffset = archive->Find("Data/Multi.bin")->Offset;
+    }
+
+    ErrorCount errors;
+    SUBCASE("the archive refuses to open")
+    {
+        std::vector<std::pair<std::string, std::string>> cases;
+        const auto flip = [&](const char* name, size_t offset)
+        {
+            std::string bytes = good;
+            bytes[offset]     = static_cast<char>(bytes[offset] ^ 0x01);
+            cases.emplace_back(name, bytes);
+        };
+        flip("version", 4);
+        flip("flags", 8);
+        flip("reserved", 12);
+        flip("table offset", 16);
+        flip("table size", 24);
+        flip("archive ID, first byte", 32);
+        flip("archive ID, last byte", FS::PACK_HEADER_SIZE - 1);
+        flip("table, first byte", static_cast<size_t>(tableOffset));
+        flip("table, middle", static_cast<size_t>(tableOffset + (good.size() - tableOffset) / 2));
+        flip("table, its tag", good.size() - 1);
+        cases.emplace_back("cut in the table", good.substr(0, good.size() - 1));
+
+        for (const auto& [name, bytes] : cases)
+        {
+            CAPTURE(name);
+            Overwrite(broken, bytes);
+            CHECK(PackArchive::Open(broken, MakeKey()) == nullptr);
+            CHECK(errors.Take() >= 1);
+        }
+
+        Overwrite(broken, good);
+        CHECK(PackArchive::Open(broken, MakeKey(2)) == nullptr); // a wrong key
+        CHECK(errors.Take() == 1);
+        CHECK(PackArchive::Open(broken) == nullptr); // no key
+        CHECK(errors.Take() == 1);
+
+        PackFixture plain;
+        CHECK(PackArchive::Open(plain.Archive, MakeKey()) == nullptr); // a key for a plain archive
+        CHECK(errors.Take() == 1);
+
+        CHECK(PackArchive::Open(broken, MakeKey()) != nullptr); // the same bytes, untouched, open
+        CHECK(errors.Take() == 0);
+    }
+    SUBCASE("a changed data byte fails the chunk holding it, and only that chunk")
+    {
+        std::string bytes = good;
+        const size_t at   = static_cast<size_t>(multiOffset + 2 * FS::PACK_CHUNK_SIZE + 5);
+        bytes[at]         = static_cast<char>(bytes[at] ^ 0x80);
+        Overwrite(broken, bytes);
+        const auto archive = PackArchive::Open(broken, MakeKey());
+        REQUIRE(archive != nullptr);
+        CHECK(errors.Take() == 0);
+
+        CHECK_FALSE(archive->Read("Data/Multi.bin").has_value());
+        CHECK(errors.Take() == 1);
+
+        const auto reader = archive->OpenReader("Data/Multi.bin");
+        REQUIRE(reader != nullptr);
+        std::vector<std::byte> piece(100);
+        CHECK(reader->Read(piece) == piece.size()); // chunk 0 is intact
+        REQUIRE(reader->Seek(2 * FS::PACK_CHUNK_SIZE));
+        CHECK_FALSE(reader->Read(piece).has_value());
+        CHECK(errors.Take() == 1);
+        CHECK(reader->Tell() == 2 * FS::PACK_CHUNK_SIZE);
+
+        // A read that crosses into the bad chunk fails whole and leaves the cursor where it was.
+        std::vector<std::byte> across(200000);
+        REQUIRE(reader->Seek(65000));
+        CHECK_FALSE(reader->Read(across).has_value());
+        CHECK(errors.Take() == 1);
+        CHECK(reader->Tell() == 65000);
+
+        CHECK(archive->Read("Data/Exact.bin").has_value()); // other files still read
+        CHECK(errors.Take() == 0);
+    }
+    SUBCASE("two swapped chunks fail, within a file and across files")
+    {
+        const auto swap = [&](uint64_t a, uint64_t b)
+        {
+            std::string bytes = good;
+            for (uint64_t i = 0; i < FS::PACK_CHUNK_SIZE; ++i)
+            {
+                std::swap(bytes[static_cast<size_t>(a + i)], bytes[static_cast<size_t>(b + i)]);
+            }
+            return bytes;
+        };
+
+        Overwrite(broken, swap(multiOffset, multiOffset + FS::PACK_CHUNK_SIZE));
+        auto archive = PackArchive::Open(broken, MakeKey());
+        REQUIRE(archive != nullptr);
+        CHECK_FALSE(archive->Read("Data/Multi.bin").has_value());
+        CHECK(errors.Take() == 1);
+        archive.reset();
+
+        Overwrite(broken, swap(exactOffset, multiOffset));
+        archive = PackArchive::Open(broken, MakeKey());
+        REQUIRE(archive != nullptr);
+        CHECK_FALSE(archive->Read("Data/Exact.bin").has_value());
+        CHECK_FALSE(archive->Read("Data/Multi.bin").has_value());
+        CHECK(errors.Take() == 2);
+    }
+}
+
+namespace
+{
+    // good, an archive encrypted with MakeKey(), with its table decrypted, changed by change and sealed
+    // again with the right key, its header's table size updated; associatedData changes the header the
+    // table is sealed with (the real one by default).
+    std::string Reseal(const std::string& good, const std::function<void(std::vector<std::byte>&)>& change,
+                       const std::function<void(std::vector<std::byte>&)>& associatedData = {})
+    {
+        const auto bytes = std::as_bytes(std::span(good));
+        uint64_t   tableOffset = 0;
+        std::memcpy(&tableOffset, good.data() + 16, sizeof(tableOffset));
+
+        // The archive's own key and the table nonce, as Docs/Assets.md defines them.
+        const std::string      label = "HPAK archive key";
+        std::vector<std::byte> message(label.size());
+        std::memcpy(message.data(), label.data(), label.size());
+        const auto id = bytes.subspan(FS::PACK_HEADER_SIZE - FS::PACK_ID_SIZE, FS::PACK_ID_SIZE);
+        message.insert(message.end(), id.begin(), id.end());
+        const auto archiveKey = FS::Crypto::HmacSha256(MakeKey(), message);
+        REQUIRE(archiveKey);
+        std::array<std::byte, 12> nonce{};
+        nonce[0] = std::byte{ 1 };
+
+        std::vector<std::byte> header(bytes.begin(), bytes.begin() + FS::PACK_HEADER_SIZE);
+        auto table = FS::Crypto::AesGcmDecrypt(*archiveKey, nonce, header, bytes.subspan(tableOffset));
+        REQUIRE(table);
+        change(*table);
+
+        std::string out = good.substr(0, static_cast<size_t>(tableOffset));
+        Poke<uint64_t>(out, 24, table->size() + FS::PACK_TAG_SIZE);
+        const auto written = std::as_bytes(std::span(out));
+        header.assign(written.begin(), written.begin() + FS::PACK_HEADER_SIZE);
+        if (associatedData)
+        {
+            associatedData(header);
+        }
+        const auto sealed = FS::Crypto::AesGcmEncrypt(*archiveKey, nonce, header, *table);
+        REQUIRE(sealed);
+        out.append(reinterpret_cast<const char*>(sealed->data()), sealed->size());
+        return out;
+    }
+}
+
+TEST_CASE("PackArchive - a table sealed with the right key is still checked, and sealed with its header")
+{
+    PackFixture       fixture(true);
+    const std::string good   = ReadWhole(fixture.Archive);
+    const auto        broken = fixture.Dir.Path() / "Broken.hpak";
+    ErrorCount        errors;
+
+    // The first entry: u16 length, path, then size, offset and first chunk.
+    const auto firstEntry = [](std::vector<std::byte>& table)
+    {
+        uint16_t length = 0;
+        std::memcpy(&length, table.data() + 4, sizeof(length));
+        return size_t{ 4 } + 2 + length;
+    };
+    const auto poke = [](std::vector<std::byte>& table, size_t at, uint64_t value)
+    { std::memcpy(table.data() + at, &value, sizeof(value)); };
+
+    Overwrite(broken, Reseal(good, [](std::vector<std::byte>&) {}));
+    REQUIRE(PackArchive::Open(broken, MakeKey()) != nullptr); // resealed unchanged, it opens
+    CHECK(errors.Take() == 0);
+
+    std::vector<std::pair<std::string, std::string>> cases;
+    cases.emplace_back("chunks out of order", Reseal(good, [&](std::vector<std::byte>& table)
+                                                     { poke(table, firstEntry(table) + 16, 9); }));
+    cases.emplace_back("data outside the data area",
+                       Reseal(good, [&](std::vector<std::byte>& table)
+                              { poke(table, firstEntry(table) + 8, ~uint64_t{ 0 } - 4); }));
+    cases.emplace_back("a tag missing", Reseal(good, [](std::vector<std::byte>& table)
+                                               { table.resize(table.size() - FS::PACK_TAG_SIZE); }));
+    cases.emplace_back("a tag too many", Reseal(good, [](std::vector<std::byte>& table)
+                                                { table.resize(table.size() + FS::PACK_TAG_SIZE); }));
+    cases.emplace_back("sealed with another header", Reseal(good, [](std::vector<std::byte>&) {},
+                                                            [](std::vector<std::byte>& header)
+                                                            { header[12] = std::byte{ 1 }; }));
+    for (const auto& [name, bytes] : cases)
+    {
+        CAPTURE(name);
+        Overwrite(broken, bytes);
+        CHECK(PackArchive::Open(broken, MakeKey()) == nullptr);
+        CHECK(errors.Take() == 1);
+    }
 }
