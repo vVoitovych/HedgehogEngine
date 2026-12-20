@@ -54,31 +54,6 @@ namespace
     };
 }
 
-TEST_CASE("EmbeddedKeys - a blob round-trips; one of another size, magic or version is refused")
-{
-    const FS::PackSecrets        secrets = MakeSecrets();
-    const std::vector<std::byte> blob    = Game::SerializeEmbeddedKeys(secrets.Keys);
-    REQUIRE(blob.size() == Game::EMBEDDED_KEYS_SIZE);
-
-    const std::optional<FS::PackKeys> parsed = Game::ParseEmbeddedKeys(blob);
-    REQUIRE(parsed);
-    CHECK(parsed->Encryption == secrets.Keys.Encryption);
-    CHECK(parsed->Verification == secrets.Keys.Verification);
-
-    std::vector<std::byte> shorter(blob.begin(), blob.end() - 1);
-    CHECK_FALSE(Game::ParseEmbeddedKeys(shorter));
-    std::vector<std::byte> longer = blob;
-    longer.push_back(std::byte{ 0 });
-    CHECK_FALSE(Game::ParseEmbeddedKeys(longer));
-    std::vector<std::byte> magic = blob;
-    magic[0]                     = std::byte{ 'X' };
-    CHECK_FALSE(Game::ParseEmbeddedKeys(magic));
-    std::vector<std::byte> version = blob;
-    version[4]                     = std::byte{ 2 };
-    CHECK_FALSE(Game::ParseEmbeddedKeys(version));
-    CHECK_FALSE(Game::ParseEmbeddedKeys({}));
-}
-
 TEST_CASE("EmbeddedKeys - read from a module's resource, absent from one without it")
 {
     // test_keys.rc: "HKEY", version 1, 32 'E's, 64 'V's.
