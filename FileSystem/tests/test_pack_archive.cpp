@@ -11,6 +11,7 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <optional>
 #include <span>
 #include <string>
 #include <thread>
@@ -72,23 +73,44 @@ namespace
         return key;
     }
 
-    // The two ways an archive is written, for tests that must pass both.
+    // Keys made once for the signed cases: a real ECDSA key pair, and its own encryption key.
+    const FS::PackSecrets& TestSecrets()
+    {
+        static const FS::PackSecrets secrets = []
+        {
+            std::optional<FS::PackSecrets> made = FS::GeneratePackSecrets();
+            REQUIRE(made);
+            return *made;
+        }();
+        return secrets;
+    }
+
+    // The three ways an archive is written, for tests that must pass all of them.
+    enum class PackMode
+    {
+        Plain,
+        Encrypted, // with MakeKey()
+        Signed,    // with TestSecrets()
+    };
     struct Plain
     {
-        static constexpr bool ENCRYPTED = false;
+        static constexpr PackMode MODE = PackMode::Plain;
     };
     struct Encrypted
     {
-        static constexpr bool ENCRYPTED = true;
+        static constexpr PackMode MODE = PackMode::Encrypted;
+    };
+    struct Signed
+    {
+        static constexpr PackMode MODE = PackMode::Signed;
     };
 
-    // One archive holding the round-trip files, written into a fresh TempDir, encrypted with MakeKey()
-    // when asked.
+    // One archive holding the round-trip files, written into a fresh TempDir as mode says.
     struct PackFixture
     {
         TempDir               Dir;
         std::filesystem::path Archive = Dir.Path() / "Game.hpak";
-        bool                  IsEncrypted;
+        PackMode              Mode;
 
         const std::vector<std::pair<std::string, std::string>> Files = {
             { "Empty.txt", "" },
@@ -98,8 +120,8 @@ namespace
             { UTF8_NAME, Pattern(1000, 3) }, // UTF-8 name
         };
 
-        explicit PackFixture(bool encrypted = false)
-            : IsEncrypted(encrypted)
+        explicit PackFixture(PackMode mode = PackMode::Plain)
+            : Mode(mode)
         {
             PackWriter writer;
             int        index = 0;
@@ -107,20 +129,31 @@ namespace
             {
                 writer.Add(path, Dir.WriteFile("sources/" + std::to_string(index++) + ".src", content));
             }
-            REQUIRE(IsEncrypted ? writer.Write(Archive, MakeKey()) : writer.Write(Archive));
+            switch (Mode)
+            {
+                case PackMode::Plain: REQUIRE(writer.Write(Archive)); break;
+                case PackMode::Encrypted: REQUIRE(writer.Write(Archive, MakeKey())); break;
+                case PackMode::Signed: REQUIRE(writer.Write(Archive, TestSecrets())); break;
+            }
         }
 
         // The archive, opened as it was written.
         [[nodiscard]] std::shared_ptr<const PackArchive> Open() const
         {
-            return IsEncrypted ? PackArchive::Open(Archive, MakeKey()) : PackArchive::Open(Archive);
+            switch (Mode)
+            {
+                case PackMode::Encrypted: return PackArchive::Open(Archive, MakeKey());
+                case PackMode::Signed: return PackArchive::Open(Archive, TestSecrets().Keys);
+                default: return PackArchive::Open(Archive);
+            }
         }
     };
 }
 
-TEST_CASE_TEMPLATE("PackArchive - every file reads back byte for byte, whole and in pieces", Mode, Plain, Encrypted)
+TEST_CASE_TEMPLATE("PackArchive - every file reads back byte for byte, whole and in pieces", Mode, Plain, Encrypted,
+                   Signed)
 {
-    PackFixture fixture(Mode::ENCRYPTED);
+    PackFixture fixture(Mode::MODE);
     const std::shared_ptr<const PackArchive> archive = fixture.Open();
     REQUIRE(archive != nullptr);
     CHECK(archive->List().size() == fixture.Files.size());
@@ -166,9 +199,9 @@ TEST_CASE_TEMPLATE("PackArchive - every file reads back byte for byte, whole and
 }
 
 TEST_CASE_TEMPLATE("PackArchive - entries are sorted, chunks are numbered across it, and a reader keeps it alive",
-                   Mode, Plain, Encrypted)
+                   Mode, Plain, Encrypted, Signed)
 {
-    PackFixture fixture(Mode::ENCRYPTED);
+    PackFixture fixture(Mode::MODE);
     std::unique_ptr<FS::FileReader> reader;
     {
         const std::shared_ptr<const PackArchive> archive = fixture.Open();
@@ -194,9 +227,9 @@ TEST_CASE_TEMPLATE("PackArchive - entries are sorted, chunks are numbered across
 }
 
 TEST_CASE_TEMPLATE("PackArchive - lookup ignores case and folds separators, '.', '..' and repeated slashes",
-                   Mode, Plain, Encrypted)
+                   Mode, Plain, Encrypted, Signed)
 {
-    PackFixture fixture(Mode::ENCRYPTED);
+    PackFixture fixture(Mode::MODE);
     const std::shared_ptr<const PackArchive> archive = fixture.Open();
     REQUIRE(archive != nullptr);
     const FS::PackEntry* multi = archive->Find("Data/Multi.bin");
@@ -338,8 +371,13 @@ TEST_CASE("PackArchive - a truncated, foreign or out-of-range archive fails to o
     }
     {
         std::string bytes = good;
-        Poke<uint32_t>(bytes, 8, 2);
+        Poke<uint32_t>(bytes, 8, 4);
         cases.emplace_back("unknown flag", bytes);
+    }
+    {
+        std::string bytes = good;
+        Poke<uint32_t>(bytes, 8, FS::PACK_FLAG_SIGNED);
+        cases.emplace_back("signed but not encrypted", bytes);
     }
     {
         std::string bytes = good;
@@ -397,9 +435,9 @@ TEST_CASE("PackArchive - a truncated, foreign or out-of-range archive fails to o
     CHECK(PackArchive::Open(broken) != nullptr); // the same bytes, untouched, open
 }
 
-TEST_CASE_TEMPLATE("PackArchive - threads reading at once each get the right bytes", Mode, Plain, Encrypted)
+TEST_CASE_TEMPLATE("PackArchive - threads reading at once each get the right bytes", Mode, Plain, Encrypted, Signed)
 {
-    PackFixture fixture(Mode::ENCRYPTED);
+    PackFixture fixture(Mode::MODE);
     const std::shared_ptr<const PackArchive> archive = fixture.Open();
     REQUIRE(archive != nullptr);
 
@@ -439,9 +477,9 @@ TEST_CASE_TEMPLATE("PackArchive - threads reading at once each get the right byt
 }
 
 TEST_CASE_TEMPLATE("PackWriter - an archive that is open cannot be replaced, and stays as it was",
-                   Mode, Plain, Encrypted)
+                   Mode, Plain, Encrypted, Signed)
 {
-    PackFixture fixture(Mode::ENCRYPTED);
+    PackFixture fixture(Mode::MODE);
     const std::string                        before  = ReadWhole(fixture.Archive);
     const std::shared_ptr<const PackArchive> archive = fixture.Open();
     REQUIRE(archive != nullptr);
@@ -517,7 +555,7 @@ TEST_CASE("PackArchive - an encrypted archive shows no file name or text")
 
 TEST_CASE("PackArchive - a changed header, table or data byte, swapped chunks or a wrong key fail with a log")
 {
-    PackFixture       fixture(true);
+    PackFixture       fixture(PackMode::Encrypted);
     const std::string good = ReadWhole(fixture.Archive);
     uint64_t          tableOffset = 0;
     std::memcpy(&tableOffset, good.data() + 16, sizeof(tableOffset));
@@ -679,7 +717,7 @@ namespace
 
 TEST_CASE("PackArchive - a table sealed with the right key is still checked, and sealed with its header")
 {
-    PackFixture       fixture(true);
+    PackFixture       fixture(PackMode::Encrypted);
     const std::string good   = ReadWhole(fixture.Archive);
     const auto        broken = fixture.Dir.Path() / "Broken.hpak";
     ErrorCount        errors;
@@ -718,4 +756,171 @@ TEST_CASE("PackArchive - a table sealed with the right key is still checked, and
         CHECK(PackArchive::Open(broken, MakeKey()) == nullptr);
         CHECK(errors.Take() == 1);
     }
+}
+
+namespace
+{
+    // good, an encrypted archive (signed when it ends with a signature), with the data of chunk index
+    // replaced by plain sealed with the archive's own key, its tag put in the table and the table
+    // sealed again: all an attacker holding the encryption key can do. The old signature is kept.
+    std::string ForgeChunk(const std::string& good, const FS::PackKey& key, uint64_t index, uint64_t offset,
+                           const std::string& plain, uint64_t chunkCount)
+    {
+        const auto bytes = std::as_bytes(std::span(good));
+        uint64_t   tableOffset = 0, tableSize = 0;
+        std::memcpy(&tableOffset, good.data() + 16, sizeof(tableOffset));
+        std::memcpy(&tableSize, good.data() + 24, sizeof(tableSize));
+
+        const std::string      label = "HPAK archive key";
+        std::vector<std::byte> message(label.size());
+        std::memcpy(message.data(), label.data(), label.size());
+        const auto id = bytes.subspan(FS::PACK_HEADER_SIZE - FS::PACK_ID_SIZE, FS::PACK_ID_SIZE);
+        message.insert(message.end(), id.begin(), id.end());
+        const auto archiveKey = FS::Crypto::HmacSha256(key, message);
+        REQUIRE(archiveKey);
+        std::array<std::byte, 12> tableNonce{};
+        tableNonce[0] = std::byte{ 1 };
+        std::array<std::byte, 12> chunkNonce{};
+        std::memcpy(chunkNonce.data() + 4, &index, sizeof(index));
+
+        const std::vector<std::byte> header(bytes.begin(), bytes.begin() + FS::PACK_HEADER_SIZE);
+        auto table = FS::Crypto::AesGcmDecrypt(*archiveKey, tableNonce, header, bytes.subspan(tableOffset, tableSize));
+        REQUIRE(table);
+        const auto sealed = FS::Crypto::AesGcmEncrypt(*archiveKey, chunkNonce, {}, std::as_bytes(std::span(plain)));
+        REQUIRE(sealed);
+        const size_t tags = table->size() - static_cast<size_t>(chunkCount) * FS::PACK_TAG_SIZE;
+        std::memcpy(table->data() + tags + index * FS::PACK_TAG_SIZE, sealed->data() + plain.size(), FS::PACK_TAG_SIZE);
+        const auto resealed = FS::Crypto::AesGcmEncrypt(*archiveKey, tableNonce, header, *table);
+        REQUIRE(resealed);
+
+        std::string out = good;
+        std::memcpy(out.data() + offset, sealed->data(), plain.size());
+        std::memcpy(out.data() + tableOffset, resealed->data(), resealed->size());
+        return out;
+    }
+}
+
+TEST_CASE("PackArchive - a chunk resealed with the right key is read if unsigned, refused if signed")
+{
+    for (const PackMode mode : { PackMode::Encrypted, PackMode::Signed })
+    {
+        CAPTURE(static_cast<int>(mode));
+        PackFixture       fixture(mode);
+        const std::string good = ReadWhole(fixture.Archive);
+        uint64_t          index = 0, offset = 0, chunks = 0;
+        {
+            const auto archive = fixture.Open();
+            REQUIRE(archive != nullptr);
+            index  = archive->Find("One.bin")->FirstChunk;
+            offset = archive->Find("One.bin")->Offset;
+            for (const FS::PackEntry& entry : archive->List())
+            {
+                chunks += (entry.Size + FS::PACK_CHUNK_SIZE - 1) / FS::PACK_CHUNK_SIZE;
+            }
+        }
+        const FS::PackKey& key = mode == PackMode::Signed ? TestSecrets().Keys.Encryption : MakeKey();
+        Overwrite(fixture.Archive, ForgeChunk(good, key, index, offset, "y", chunks));
+
+        ErrorCount errors;
+        const auto archive = fixture.Open();
+        if (mode == PackMode::Encrypted)
+        {
+            // What signing is for: the encryption key alone is enough to change the content.
+            REQUIRE(archive != nullptr);
+            CHECK(ToString(*archive->Read("One.bin")) == "y");
+            CHECK(errors.Take() == 0);
+        }
+        else
+        {
+            CHECK(archive == nullptr); // its tag no longer matches the signed table
+            CHECK(errors.Take() == 1);
+        }
+    }
+}
+
+TEST_CASE("PackArchive - an archive rebuilt with the right encryption key and another signing key is refused")
+{
+    PackFixture fixture(PackMode::Signed);
+    REQUIRE(fixture.Open() != nullptr);
+
+    std::optional<FS::PackSecrets> other = FS::GeneratePackSecrets();
+    REQUIRE(other);
+    other->Keys.Encryption = TestSecrets().Keys.Encryption; // only the signing key differs
+    PackWriter writer;
+    writer.Add("One.bin", fixture.Dir.WriteFile("forged.src", "forged"));
+    REQUIRE(writer.Write(fixture.Archive, *other));
+
+    ErrorCount errors;
+    CHECK(PackArchive::Open(fixture.Archive, TestSecrets().Keys) == nullptr);
+    CHECK(errors.Take() == 1);
+    CHECK(PackArchive::Open(fixture.Archive, other->Keys) != nullptr); // its own public key accepts it
+}
+
+TEST_CASE("PackArchive - a signed archive needs its PackKeys, and PackKeys need a signed archive")
+{
+    PackFixture signedFixture(PackMode::Signed);
+    PackFixture encryptedFixture(PackMode::Encrypted);
+    PackFixture plainFixture(PackMode::Plain);
+    ErrorCount  errors;
+
+    CHECK(PackArchive::Open(signedFixture.Archive) == nullptr);
+    CHECK(PackArchive::Open(signedFixture.Archive, TestSecrets().Keys.Encryption) == nullptr); // unchecked signature
+    FS::PackKeys unsignedKeys;
+    unsignedKeys.Encryption   = MakeKey();
+    unsignedKeys.Verification = TestSecrets().Keys.Verification;
+    CHECK(PackArchive::Open(encryptedFixture.Archive, unsignedKeys) == nullptr); // unsigned
+    CHECK(PackArchive::Open(plainFixture.Archive, TestSecrets().Keys) == nullptr);
+    CHECK(errors.Take() == 4);
+
+    // A wrong encryption key with the right public key: the signature passes, the table does not.
+    FS::PackKeys wrongEncryption;
+    wrongEncryption.Encryption   = MakeKey(7);
+    wrongEncryption.Verification = TestSecrets().Keys.Verification;
+    CHECK(PackArchive::Open(signedFixture.Archive, wrongEncryption) == nullptr);
+    CHECK(errors.Take() == 1);
+}
+
+TEST_CASE("PackArchive - a changed header, table or signature byte of a signed archive fails at open")
+{
+    PackFixture       fixture(PackMode::Signed);
+    const std::string good = ReadWhole(fixture.Archive);
+    uint64_t          tableOffset = 0;
+    std::memcpy(&tableOffset, good.data() + 16, sizeof(tableOffset));
+    ErrorCount errors;
+
+    for (const size_t at : { size_t{ 40 }, static_cast<size_t>(tableOffset) + 3, good.size() - 1,
+                             good.size() - FS::PACK_SIGNATURE_SIZE })
+    {
+        CAPTURE(at);
+        std::string bytes = good;
+        bytes[at]         = static_cast<char>(bytes[at] ^ 0x01);
+        Overwrite(fixture.Archive, bytes);
+        CHECK(fixture.Open() == nullptr);
+        CHECK(errors.Take() == 1);
+    }
+    Overwrite(fixture.Archive, good.substr(0, good.size() - 1)); // a signature byte short
+    CHECK(fixture.Open() == nullptr);
+    CHECK(errors.Take() == 1);
+    Overwrite(fixture.Archive, good);
+    CHECK(fixture.Open() != nullptr);
+}
+
+TEST_CASE("GeneratePackSecrets - fresh keys each time, and they sign and open an archive")
+{
+    const std::optional<FS::PackSecrets> first  = FS::GeneratePackSecrets();
+    const std::optional<FS::PackSecrets> second = FS::GeneratePackSecrets();
+    REQUIRE(first);
+    REQUIRE(second);
+    CHECK(first->Keys.Encryption != second->Keys.Encryption);
+    CHECK(first->Keys.Verification != second->Keys.Verification);
+    CHECK(first->Signing != second->Signing);
+    CHECK(first->Keys.Encryption != FS::PackKey{});
+
+    TempDir    dir;
+    PackWriter writer;
+    writer.Add("a.txt", dir.WriteFile("a.src", "text"));
+    REQUIRE(writer.Write(dir.Path() / "a.hpak", *first));
+    const auto archive = PackArchive::Open(dir.Path() / "a.hpak", first->Keys);
+    REQUIRE(archive != nullptr);
+    CHECK(ToString(*archive->Read("a.txt")) == "text");
 }

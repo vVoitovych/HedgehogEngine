@@ -170,6 +170,45 @@ namespace FS
     {
     }
 
+    static_assert(PACK_PUBLIC_KEY_SIZE == Crypto::ECDSA_PUBLIC_SIZE);
+    static_assert(PACK_SIGNING_KEY_SIZE == Crypto::ECDSA_PRIVATE_SIZE);
+    static_assert(PACK_SIGNATURE_SIZE == Crypto::ECDSA_SIGNATURE_SIZE);
+
+    PackKeys::~PackKeys()
+    {
+        Crypto::Wipe(Encryption);
+        Crypto::Wipe(Verification);
+    }
+
+    PackSecrets::~PackSecrets()
+    {
+        Crypto::Wipe(Signing);
+    }
+
+    std::optional<PackSecrets> GeneratePackSecrets()
+    {
+        PackSecrets                         secrets;
+        std::optional<Crypto::EcdsaKeyPair> pair = Crypto::GenerateEcdsaKeyPair();
+        const bool made = Crypto::RandomBytes(secrets.Keys.Encryption) && pair &&
+                          pair->PublicKey.size() == PACK_PUBLIC_KEY_SIZE &&
+                          pair->PrivateKey.size() == PACK_SIGNING_KEY_SIZE;
+        if (made)
+        {
+            std::copy(pair->PublicKey.begin(), pair->PublicKey.end(), secrets.Keys.Verification.begin());
+            std::copy(pair->PrivateKey.begin(), pair->PrivateKey.end(), secrets.Signing.begin());
+        }
+        if (pair)
+        {
+            Crypto::Wipe(pair->PrivateKey);
+        }
+        if (!made)
+        {
+            LOGERROR("[Pack] No archive keys could be made: the system's cryptography failed.");
+            return std::nullopt;
+        }
+        return secrets;
+    }
+
     PackArchive::~PackArchive()
     {
         Crypto::Wipe(m_ArchiveKey);
@@ -177,15 +216,21 @@ namespace FS
 
     std::shared_ptr<const PackArchive> PackArchive::Open(const std::filesystem::path& path)
     {
-        return OpenWith(path, nullptr);
+        return OpenWith(path, nullptr, nullptr);
     }
 
     std::shared_ptr<const PackArchive> PackArchive::Open(const std::filesystem::path& path, const PackKey& key)
     {
-        return OpenWith(path, &key);
+        return OpenWith(path, &key, nullptr);
     }
 
-    std::shared_ptr<const PackArchive> PackArchive::OpenWith(const std::filesystem::path& path, const PackKey* key)
+    std::shared_ptr<const PackArchive> PackArchive::Open(const std::filesystem::path& path, const PackKeys& keys)
+    {
+        return OpenWith(path, &keys.Encryption, &keys.Verification);
+    }
+
+    std::shared_ptr<const PackArchive> PackArchive::OpenWith(const std::filesystem::path& path, const PackKey* key,
+                                                             const PackPublicKey* verification)
     {
         std::string label;
         try
@@ -219,9 +264,30 @@ namespace FS
                      encrypted ? " is encrypted, and no key was given." : " is not encrypted, but a key was given.");
             return nullptr;
         }
+        const bool signedArchive = (header->Flags & PACK_FLAG_SIGNED) != 0;
+        if (signedArchive != (verification != nullptr))
+        {
+            LOGERROR("[Pack] ", label,
+                     signedArchive ? " is signed: open it with its PackKeys, so its signature is checked."
+                                   : " is not signed, so it is refused: only an archive signed for this game is opened.");
+            return nullptr;
+        }
 
         std::shared_ptr<PackArchive> archive(new PackArchive(std::move(mapping)));
-        const std::span<const std::byte> sealedTable = bytes.subspan(static_cast<size_t>(header->TableOffset));
+        const std::span<const std::byte> sealedTable =
+            bytes.subspan(static_cast<size_t>(header->TableOffset), static_cast<size_t>(header->TableSize));
+        if (signedArchive)
+        {
+            // Before anything is decrypted: the header and the sealed table, which holds every chunk's tag.
+            std::vector<std::byte> signedBytes(bytes.begin(), bytes.begin() + PACK_HEADER_SIZE);
+            signedBytes.insert(signedBytes.end(), sealedTable.begin(), sealedTable.end());
+            if (!Crypto::EcdsaVerify(*verification, signedBytes, bytes.last(PACK_SIGNATURE_SIZE)))
+            {
+                LOGERROR("[Pack] ", label,
+                         " cannot be opened: its signature does not match (signed with another key, or changed).");
+                return nullptr;
+            }
+        }
         std::optional<PackFormat::Table> table;
         if (encrypted)
         {

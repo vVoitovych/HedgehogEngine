@@ -11,6 +11,7 @@
 #include <exception>
 #include <fstream>
 #include <limits>
+#include <span>
 #include <system_error>
 
 namespace FS
@@ -38,7 +39,7 @@ namespace FS
             std::filesystem::path Source;
         };
 
-        bool WriteBytes(std::ofstream& out, const std::vector<std::byte>& bytes)
+        bool WriteBytes(std::ofstream& out, std::span<const std::byte> bytes)
         {
             out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
             return static_cast<bool>(out);
@@ -118,7 +119,8 @@ namespace FS
     namespace
     {
         bool WriteArchive(const std::vector<std::pair<std::string, std::filesystem::path>>& files,
-                          const std::filesystem::path& target, const PackKey* key, const std::string& label)
+                          const std::filesystem::path& target, const PackKey* key, const PackSigningKey* signing,
+                          const std::string& label)
         {
             if (files.size() > UINT32_MAX)
             {
@@ -173,7 +175,7 @@ namespace FS
             std::optional<Sealing> sealing;
             if (key)
             {
-                header.Flags = PACK_FLAG_ENCRYPTED;
+                header.Flags = signing ? PACK_FLAG_ENCRYPTED | PACK_FLAG_SIGNED : PACK_FLAG_ENCRYPTED;
                 std::optional<PackKey> archiveKey;
                 if (Crypto::RandomBytes(header.Id))
                 {
@@ -235,6 +237,14 @@ namespace FS
                     table   = sealed ? std::move(*sealed) : std::vector<std::byte>();
                 }
                 written = written && WriteBytes(out, table);
+                if (signing)
+                {
+                    // The header and the sealed table, as Open checks them; the table holds every chunk's tag.
+                    std::vector<std::byte> signedBytes = headerBytes;
+                    signedBytes.insert(signedBytes.end(), table.begin(), table.end());
+                    const std::optional<Crypto::EcdsaSignature> signature = Crypto::EcdsaSign(*signing, signedBytes);
+                    written = written && signature.has_value() && WriteBytes(out, *signature);
+                }
                 out.seekp(0);
                 written = written && WriteBytes(out, headerBytes);
                 out.close();
@@ -262,20 +272,26 @@ namespace FS
 
     bool PackWriter::Write(const std::filesystem::path& target) const
     {
-        return WriteWith(target, nullptr);
+        return WriteWith(target, nullptr, nullptr);
     }
 
     bool PackWriter::Write(const std::filesystem::path& target, const PackKey& key) const
     {
-        return WriteWith(target, &key);
+        return WriteWith(target, &key, nullptr);
     }
 
-    bool PackWriter::WriteWith(const std::filesystem::path& target, const PackKey* key) const
+    bool PackWriter::Write(const std::filesystem::path& target, const PackSecrets& secrets) const
+    {
+        return WriteWith(target, &secrets.Keys.Encryption, &secrets.Signing);
+    }
+
+    bool PackWriter::WriteWith(const std::filesystem::path& target, const PackKey* key,
+                               const PackSigningKey* signing) const
     {
         const std::string label = Describe(target);
         try
         {
-            return WriteArchive(m_Files, target, key, label);
+            return WriteArchive(m_Files, target, key, signing, label);
         }
         catch (const std::exception& exception)
         {

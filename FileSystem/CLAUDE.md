@@ -86,6 +86,13 @@ The `.hpak` format (layout in `Docs/Assets.md`), defined once for both sides; `s
   `Read` and a reader make). A reader decrypts one chunk at a time and holds it. The derived key is wiped with the
   archive (`Crypto::Wipe`). The archive and mount tests run plain and encrypted; malformed encrypted tables are
   tested by resealing them with the test key.
+- Signed archives: `PackWriter::Write(target, PackSecrets)` and `PackArchive::Open(path, PackKeys)`. `PACK_FLAG_SIGNED`
+  (only with encryption) adds a 64-byte ECDSA P-256 signature after the table, over the header and the sealed table,
+  which holds every chunk's tag. `Open` checks it before decrypting and refuses an unsigned archive, one signed with
+  another key, and any changed header, table or signature byte; `Open(path, key)` and `Open(path)` refuse a signed one.
+  `PackKeys` (encryption + public key, what a game holds) and `PackSecrets` (plus the signing key, the packager's)
+  wipe themselves when destroyed; `GeneratePackSecrets()` makes a fresh set. The archive tests run plain, encrypted
+  and signed (one `GeneratePackSecrets()` set per run); a forged chunk test shows what the signature adds.
 - `MakePackKey`: backslashes become slashes; `.`, `..` and repeated slashes fold; ASCII letters are lowered. An empty
   path, a rooted one, one holding `:`, or one that leaves the root has no key.
 - Windows only: the mapping uses Win32.

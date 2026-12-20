@@ -34,7 +34,8 @@ namespace FS::PackFormat
     [[nodiscard]] std::vector<std::byte> WriteHeader(const Header& header);
 
     // The header of a whole archive's bytes, or nullopt with why in error. Checks the magic, the
-    // version, that no unknown flag is set, and that the table lies after the header and ends the file.
+    // version, that no unknown flag is set (and PACK_FLAG_SIGNED only with PACK_FLAG_ENCRYPTED), and that
+    // the table lies after the header and ends the file, or is followed only by the signature when signed.
     [[nodiscard]] std::optional<Header> ParseHeader(std::span<const std::byte> bytes, std::string& error);
 
     // The (plain) table for entries, in their order, then chunkTags as they are.

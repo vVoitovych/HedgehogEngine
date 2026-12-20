@@ -149,14 +149,22 @@ namespace FS::PackFormat
             error = "it is version " + std::to_string(version) + ", not " + std::to_string(PACK_VERSION);
             return std::nullopt;
         }
-        if ((header.Flags & ~PACK_FLAG_ENCRYPTED) != 0 || reserved != 0)
+        if ((header.Flags & ~(PACK_FLAG_ENCRYPTED | PACK_FLAG_SIGNED)) != 0 || reserved != 0)
         {
             error = "it sets flags this version does not know";
             return std::nullopt;
         }
+        const bool signedArchive = (header.Flags & PACK_FLAG_SIGNED) != 0;
+        if (signedArchive && (header.Flags & PACK_FLAG_ENCRYPTED) == 0)
+        {
+            error = "it is signed but not encrypted";
+            return std::nullopt;
+        }
+        // A signed archive ends with its signature, after the table.
+        const uint64_t trailer  = signedArchive ? PACK_SIGNATURE_SIZE : 0;
         const uint64_t fileSize = bytes.size();
-        if (header.TableOffset < PACK_HEADER_SIZE || header.TableOffset > fileSize ||
-            header.TableSize != fileSize - header.TableOffset)
+        if (fileSize < PACK_HEADER_SIZE + trailer || header.TableOffset < PACK_HEADER_SIZE ||
+            header.TableOffset > fileSize - trailer || header.TableSize != fileSize - trailer - header.TableOffset)
         {
             error = "its table does not lie between the header and the end of the file";
             return std::nullopt;
