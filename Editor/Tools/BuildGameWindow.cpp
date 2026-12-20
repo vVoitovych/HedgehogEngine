@@ -1,4 +1,5 @@
 #include "Tools/BuildGameWindow.hpp"
+#include "Tools/BuildGameCheck.hpp"
 #include "Tools/GameBinaries.hpp"
 #include "Platform/ShellActions.hpp"
 
@@ -70,9 +71,24 @@ namespace Editor
 
         ImGui::Checkbox("Compress textures", &m_CompressTextures);
         if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("Writes a BC7 or BC5 DDS beside every material and terrain map, which the game uploads in place of the image.");
+            ImGui::SetTooltip("Encodes a BC7 or BC5 DDS for every material and terrain map, which the game\n"
+                              "uploads in place of the image. Packed, it goes into Game.hpak; loose, beside\n"
+                              "the image.");
 
-        ImGui::BeginDisabled(m_Output.empty());
+        ImGui::Checkbox("Pack content into Game.hpak", &m_Pack);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("The game's scenes, scripts, shaders and assets go into one file, Game.hpak,\n"
+                              "beside Game.exe. Off: they ship as loose files, for debugging a package.");
+        const std::filesystem::path staging =
+            m_Output.empty() ? std::filesystem::path() : Cooker::PackageStagingDir(std::filesystem::path(m_Output));
+        if (m_Pack && !staging.empty())
+            ImGui::TextDisabled("Content is cooked first into %s, beside the output, and kept for the next build.",
+                                staging.string().c_str());
+        const std::string problem = CheckBuildGame(m_Output, m_Pack, staging);
+        if (!problem.empty() && !m_Output.empty())
+            ImGui::TextColored(NOTE_COLOR, "%s", problem.c_str());
+
+        ImGui::BeginDisabled(!problem.empty());
         if (ImGui::Button("Build"))
             Build();
         ImGui::EndDisabled();
@@ -84,6 +100,9 @@ namespace Editor
                 ImGui::Text("Built %zu file(s) into %s: %zu copied, %zu texture(s) compressed, %zu unchanged, %zu removed.",
                             m_Result->Files, m_BuiltFolder.string().c_str(), m_Result->Copied, m_Result->TexturesCompressed,
                             m_Result->Unchanged, m_Result->Removed);
+            if (m_Result->Errors.empty() && m_BuiltPacked)
+                ImGui::Text("The content is in Game.hpak%s.",
+                            m_Result->ArchiveWritten ? ", written this time" : ", unchanged");
             else
                 ImGui::TextColored(ERROR_COLOR, "The build failed; nothing was packaged:");
             for (const std::string& error : m_Result->Errors)
@@ -115,7 +134,9 @@ namespace Editor
         desc.BinariesDir = m_Binaries;
         desc.AllScenes   = true; // every scene ships, as PackageGame.bat packages it
         desc.CompressTextures = m_CompressTextures;
-        m_Result         = Cooker::PackageGame(desc);
+        desc.Pack             = m_Pack;
+        m_BuiltPacked         = m_Pack;
+        m_Result              = Cooker::PackageGame(desc);
 
         for (const std::string& warning : m_Result->Warnings)
             LOGWARNING("[Build] ", warning);
@@ -125,6 +146,9 @@ namespace Editor
             LOGINFO("[Build] Built ", m_Result->Files, " file(s): ", m_Result->Copied, " copied, ",
                     m_Result->TexturesCompressed, " texture(s) compressed, ", m_Result->Unchanged, " unchanged, ",
                     m_Result->Removed, " removed.");
+        if (m_Result->Errors.empty() && m_BuiltPacked)
+            LOGINFO(m_Result->ArchiveWritten ? "[Build] The content is in Game.hpak, written this time."
+                                             : "[Build] The content is in Game.hpak, unchanged.");
         else
             LOGERROR("[Build] The build failed; ", m_Result->Errors.size(), " error(s).");
     }
