@@ -154,17 +154,6 @@ TEST_CASE("Package - AllScenes ships every scene of Assets/Scenes beside the sta
 
 namespace
 {
-    // Removes a packed package's staging folder, which sits beside Out, not inside a TempDir.
-    struct StagingCleanup
-    {
-        std::filesystem::path Folder;
-        ~StagingCleanup()
-        {
-            std::error_code error;
-            std::filesystem::remove_all(Folder, error);
-        }
-    };
-
     std::string ReadBytes(const std::filesystem::path& path)
     {
         std::ifstream in(path, std::ios::binary);
@@ -277,8 +266,89 @@ TEST_CASE("Package - a loose package over a packed one removes Game.hpak")
     CHECK(fixture.PackagedFiles() == ExpectedPackage());
 }
 
-TEST_CASE("Package - the staging folder is named after the package folder")
+TEST_CASE("Package - the staging folder is named after the package folder, never inside it")
 {
-    CHECK(Cooker::PackageStagingDir("Build/Game") == std::filesystem::path("Build/Game.cook"));
-    CHECK(Cooker::PackageStagingDir("Build/Game/") == std::filesystem::path("Build/Game.cook"));
+    const std::filesystem::path expected = std::filesystem::absolute("Build/Game.cook").lexically_normal();
+    CHECK(Cooker::PackageStagingDir("Build/Game") == expected);
+    CHECK(Cooker::PackageStagingDir("Build/Game/") == expected);
+    CHECK(Cooker::PackageStagingDir("Build/Game/.") == expected);
+    CHECK(Cooker::PackageStagingDir("C:\\").empty());
+}
+
+TEST_CASE("Package - packed, a plan error fails naming it and touches nothing")
+{
+    PackageFixture       fixture;
+    const StagingCleanup staging{ Cooker::PackageStagingDir(fixture.Out.Path()) };
+    REQUIRE(Cooker::PackageGame(fixture.Desc()).Errors.empty());
+    const std::vector<std::string> loose = fixture.PackagedFiles();
+    std::filesystem::remove(fixture.Binaries.Path() / "HedgehogPhysics.dll");
+
+    const Cooker::PackageResult result = Cooker::PackageGame(Packed(fixture.Desc()));
+    REQUIRE(result.Errors.size() == 1);
+    CHECK(result.Errors[0].find("HedgehogPhysics.dll") != std::string::npos);
+    CHECK(fixture.PackagedFiles() == loose);
+    CHECK_FALSE(std::filesystem::exists(staging.Folder));
+}
+
+TEST_CASE("Package - a failed archive write keeps the loose package, and the next pack writes the archive")
+{
+    PackageFixture       fixture;
+    const StagingCleanup staging{ Cooker::PackageStagingDir(fixture.Out.Path()) };
+    REQUIRE(Cooker::PackageGame(fixture.Desc()).Errors.empty());
+    const std::vector<std::string> loose = fixture.PackagedFiles();
+
+    // The writer's temporary file cannot be made while a folder holds its name.
+    const std::filesystem::path blocker = fixture.Out.Path() / (std::string(FS::PACKAGE_ARCHIVE_NAME) + ".tmp");
+    std::filesystem::create_directories(blocker / "x");
+    const Cooker::PackageResult failed = Cooker::PackageGame(Packed(fixture.Desc()));
+    CHECK_FALSE(failed.Errors.empty());
+    CHECK_FALSE(failed.ArchiveWritten);
+    CHECK(fixture.PackagedFiles() == loose); // the game still plays loose
+
+    // Nothing changed in the staging cook since, yet the archive is written.
+    std::filesystem::remove_all(blocker);
+    const Cooker::PackageResult again = Cooker::PackageGame(Packed(fixture.Desc()));
+    REQUIRE(again.Errors.empty());
+    CHECK(again.ArchiveWritten);
+    CHECK(fixture.PackagedFiles() == ExpectedPackedPackage());
+}
+
+TEST_CASE("Package - a replaced Game.hpak is written again")
+{
+    PackageFixture       fixture;
+    const StagingCleanup staging{ Cooker::PackageStagingDir(fixture.Out.Path()) };
+    REQUIRE(Cooker::PackageGame(Packed(fixture.Desc())).Errors.empty());
+    const std::string bytes = ReadBytes(fixture.Out.Path() / FS::PACKAGE_ARCHIVE_NAME);
+
+    fixture.Out.WriteFile(FS::PACKAGE_ARCHIVE_NAME, "truncated");
+    const Cooker::PackageResult again = Cooker::PackageGame(Packed(fixture.Desc()));
+    REQUIRE(again.Errors.empty());
+    CHECK(again.ArchiveWritten);
+    CHECK(ReadBytes(fixture.Out.Path() / FS::PACKAGE_ARCHIVE_NAME) == bytes);
+}
+
+TEST_CASE("Package - a failed loose package over a packed one keeps Game.hpak")
+{
+    PackageFixture       fixture;
+    const StagingCleanup staging{ Cooker::PackageStagingDir(fixture.Out.Path()) };
+    REQUIRE(Cooker::PackageGame(Packed(fixture.Desc())).Errors.empty());
+    std::filesystem::remove(fixture.Project.Path() / "LICENSE.txt");
+
+    CHECK_FALSE(Cooker::PackageGame(fixture.Desc()).Errors.empty());
+    CHECK(fixture.PackagedFiles() == ExpectedPackedPackage());
+}
+
+TEST_CASE("Package - packing removes only the folders the loose content emptied, and allows Game.exe's Logs")
+{
+    PackageFixture       fixture;
+    const StagingCleanup staging{ Cooker::PackageStagingDir(fixture.Out.Path()) };
+    REQUIRE(Cooker::PackageGame(fixture.Desc()).Errors.empty());
+    std::filesystem::create_directories(fixture.Out.Path() / "Screenshots");
+    fixture.Out.WriteFile("Logs/Game_2026-12-20_10-00-00.txt", "a crashed run");
+
+    REQUIRE(Cooker::PackageGame(Packed(fixture.Desc())).Errors.empty());
+    CHECK(std::filesystem::is_directory(fixture.Out.Path() / "Screenshots"));
+    CHECK_FALSE(std::filesystem::exists(fixture.Out.Path() / "Assets"));
+    CHECK_FALSE(std::filesystem::exists(fixture.Out.Path() / "Content"));
+    CHECK(std::filesystem::exists(fixture.Out.Path() / "Logs/Game_2026-12-20_10-00-00.txt"));
 }

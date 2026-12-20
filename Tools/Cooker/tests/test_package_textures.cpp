@@ -239,14 +239,10 @@ TEST_CASE("Package - packed, Game.hpak holds every compressed sibling with the b
         looseBytes.emplace_back(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
     }
 
-    Cooker::PackageDesc desc = fixture.Desc();
-    desc.Pack                = true;
+    const StagingCleanup staging{ Cooker::PackageStagingDir(fixture.Out.Path()) };
+    Cooker::PackageDesc  desc = fixture.Desc();
+    desc.Pack                 = true;
     const Cooker::PackageResult packed = Cooker::PackageGame(desc);
-    std::error_code ignored;
-    const auto      cleanup = [&]
-    { std::filesystem::remove_all(Cooker::PackageStagingDir(fixture.Out.Path()), ignored); };
-    if (!packed.Errors.empty())
-        cleanup();
     REQUIRE(packed.Errors.empty());
     CHECK(fixture.Siblings().empty()); // none loose
 
@@ -259,5 +255,4 @@ TEST_CASE("Package - packed, Game.hpak holds every compressed sibling with the b
         REQUIRE(read.has_value());
         CHECK(std::string(reinterpret_cast<const char*>(read->data()), read->size()) == looseBytes[i]);
     }
-    cleanup();
 }

@@ -74,15 +74,19 @@ namespace Cooker
     // package copies only what changed and removes what is gone), then refuses a package holding
     // anything FindForbiddenPackageFiles finds. Any error before the cook leaves OutDir as it was.
     //
-    // With Pack, content is cooked into PackageStagingDir(OutDir) and Game.hpak is written from it, but
-    // only when the cook changed something or the archive is missing. OutDir then holds the runtime
-    // files, the licences, Game.hpak and its manifest: files an earlier loose package left there are
-    // removed through that manifest (nothing else is touched), and any other file fails the package.
-    // Without Pack, a Game.hpak an earlier packed package left is removed.
+    // With Pack, content is cooked into PackageStagingDir(OutDir) and Game.hpak is written from it
+    // unless the archive is already the one last written from the staging folder as it is now (a stamp
+    // there records that archive's size and the staging manifest's hash). The archive is written
+    // before the runtime files are cooked, so a failed write leaves a loose package playable. Files an
+    // earlier loose package left are then removed through its manifest, with the folders that emptied;
+    // no other file or folder is touched. OutDir may then hold only the runtime files, the licences,
+    // Game.hpak, the manifest and Game.exe's Logs folder; anything else fails the package.
+    // Without Pack, a successful package removes a Game.hpak an earlier packed one left.
     [[nodiscard]] PackageResult PackageGame(const PackageDesc& desc);
 
     // Where a packed package's content is cooked before it is packed: a folder beside outDir, named
-    // after it with ".cook" added (Build/Game -> Build/Game.cook).
+    // after it with ".cook" added (Build/Game -> Build/Game.cook). Absolute; empty for a drive root,
+    // which has nowhere beside it.
     [[nodiscard]] std::filesystem::path PackageStagingDir(const std::filesystem::path& outDir);
 
     // Files under outDir no game may ship: the editor, the Cooker, a test executable, debug files

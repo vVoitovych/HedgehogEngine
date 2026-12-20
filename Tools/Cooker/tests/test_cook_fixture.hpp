@@ -86,4 +86,15 @@ Scene:
         "Project.yaml",
         "manifest.yaml",
     };
+
+    // Removes a packed package's staging folder, which sits beside Out, not inside a TempDir.
+    struct StagingCleanup
+    {
+        std::filesystem::path Folder;
+        ~StagingCleanup()
+        {
+            std::error_code error;
+            std::filesystem::remove_all(Folder, error);
+        }
+    };
 }

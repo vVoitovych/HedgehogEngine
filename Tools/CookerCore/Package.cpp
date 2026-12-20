@@ -6,6 +6,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cwctype>
+#include <fstream>
+#include <optional>
 #include <system_error>
 
 namespace Cooker
@@ -80,83 +83,166 @@ namespace Cooker
 
     std::filesystem::path PackageStagingDir(const std::filesystem::path& outDir)
     {
-        std::filesystem::path folder = outDir;
-        while (!folder.empty() && !folder.has_filename())
-            folder = folder.parent_path(); // "Build/Game/" names Build/Game
+        std::error_code       error;
+        std::filesystem::path folder = std::filesystem::absolute(outDir, error).lexically_normal();
+        if (error)
+        {
+            return {};
+        }
+        if (!folder.has_filename())
+        {
+            folder = folder.parent_path(); // "Build/Game/" and "Build/Game/." name Build/Game
+        }
+        if (!folder.has_filename())
+        {
+            return {}; // a drive root has no folder name to put the staging folder beside
+        }
         folder += ".cook";
         return folder;
     }
 
     namespace
     {
+        // Beside the staging manifest: the hash of the staging manifest Game.hpak was last written
+        // from, and the archive's size, so an interrupted pack or a replaced archive is rewritten.
+        constexpr const char* ARCHIVE_STAMP_FILE_NAME = "archive.stamp";
+        constexpr const char* LOGS_FOLDER_NAME        = "logs"; // where Game.exe keeps a crashed run's log
+
         bool IsRootFile(const CookFile& file)
         {
-            return file.VirtualPath.starts_with(RUNTIME_PATH_PREFIX) || file.VirtualPath.starts_with(LICENCE_PATH_PREFIX);
+            return file.VirtualPath.starts_with(RUNTIME_PATH_PREFIX) ||
+                   file.VirtualPath.starts_with(LICENCE_PATH_PREFIX);
         }
 
         void AddCounts(PackageResult& result, const CookResult& cooked)
         {
-            result.Copied             += cooked.Copied;
-            result.Unchanged          += cooked.Unchanged;
-            result.Removed            += cooked.Removed;
+            result.Copied += cooked.Copied;
+            result.Unchanged += cooked.Unchanged;
+            result.Removed += cooked.Removed;
             result.TexturesCompressed += cooked.TexturesCompressed;
             result.Errors.insert(result.Errors.end(), cooked.Errors.begin(), cooked.Errors.end());
         }
 
-        // Removes every empty folder under root (bottom up): what removing an earlier loose package's
-        // files leaves behind. Folders holding anything are left alone.
-        void RemoveEmptyFolders(const std::filesystem::path& root)
+        std::string ToText(const std::filesystem::path& path)
+        {
+            const std::u8string text = path.u8string();
+            return std::string(text.begin(), text.end());
+        }
+
+        std::wstring LowerWide(std::wstring text)
+        {
+            std::transform(text.begin(), text.end(), text.begin(),
+                           [](wchar_t c) { return static_cast<wchar_t>(std::towlower(c)); });
+            return text;
+        }
+
+        std::optional<std::string> ReadStamp(const std::filesystem::path& staging)
+        {
+            std::ifstream in(staging / ARCHIVE_STAMP_FILE_NAME, std::ios::binary);
+            std::string   stamp;
+            if (!std::getline(in, stamp))
+            {
+                return std::nullopt;
+            }
+            return stamp;
+        }
+
+        // The stamp the archive at outDir would have if it were written from staging as it is now;
+        // nullopt when the staging manifest or the archive cannot be read.
+        std::optional<std::string> CurrentStamp(const std::filesystem::path& staging,
+                                                const std::filesystem::path& outDir)
+        {
+            const std::optional<std::string> manifest = HashFile(staging / MANIFEST_FILE_NAME);
+            std::error_code                  error;
+            const uintmax_t size = std::filesystem::file_size(outDir / FS::PACKAGE_ARCHIVE_NAME, error);
+            if (!manifest || error)
+            {
+                return std::nullopt;
+            }
+            return *manifest + " " + std::to_string(size);
+        }
+
+        // The folders under root that hold something, deepest first (links are not followed).
+        std::vector<std::filesystem::path> ListNonEmptyFolders(const std::filesystem::path& root)
         {
             std::vector<std::filesystem::path> folders;
             std::error_code                    error;
             for (auto it = std::filesystem::recursive_directory_iterator(root, error);
                  !error && it != std::filesystem::recursive_directory_iterator(); it.increment(error))
             {
-                if (it->is_directory(error))
+                if (!it->is_symlink(error) && it->is_directory(error) && !std::filesystem::is_empty(it->path(), error))
+                {
                     folders.push_back(it->path());
+                }
             }
-            std::sort(folders.begin(), folders.end(), [](const auto& a, const auto& b) { return a.native().size() > b.native().size(); });
-            for (const std::filesystem::path& folder : folders)
-                if (std::filesystem::is_empty(folder, error))
-                    std::filesystem::remove(folder, error);
+            std::sort(folders.begin(), folders.end(),
+                      [](const auto& a, const auto& b) { return a.native().size() > b.native().size(); });
+            return folders;
         }
 
         // Writes outDir/Game.hpak from the content plan's files in staging. False, with the reason in
         // errors, when it cannot be written.
-        bool WriteArchive(const CookPlan& content, const std::filesystem::path& staging, const std::filesystem::path& outDir,
-                          std::vector<std::string>& errors)
+        bool WriteArchive(const CookPlan& content, const std::filesystem::path& staging,
+                          const std::filesystem::path& outDir, std::vector<std::string>& errors)
         {
             FS::PackWriter writer;
             for (const CookFile& file : content.Files)
+            {
                 writer.Add(file.Target.generic_string(), staging / file.Target);
+            }
             for (const CompressedTextureFile& texture : content.Textures)
+            {
                 writer.Add(texture.Target.generic_string(), staging / texture.Target);
+            }
             if (writer.Write(outDir / FS::PACKAGE_ARCHIVE_NAME))
+            {
                 return true;
-            errors.push_back((outDir / FS::PACKAGE_ARCHIVE_NAME).string() + " cannot be written (see the log).");
+            }
+            errors.push_back(ToText(outDir / FS::PACKAGE_ARCHIVE_NAME) + " cannot be written (see the log).");
             return false;
         }
 
-        // Files in a packed outDir that are neither a runtime file, a licence, the archive nor the manifest.
+        // Files in a packed outDir other than a runtime file, a licence, the archive, the manifest and
+        // what Game.exe leaves in Logs/.
         std::vector<std::filesystem::path> FindLooseFiles(const std::filesystem::path& outDir)
         {
-            std::vector<std::string> allowed = { FS::PACKAGE_ARCHIVE_NAME, MANIFEST_FILE_NAME };
-            allowed.insert(allowed.end(), GAME_RUNTIME_FILES.begin(), GAME_RUNTIME_FILES.end());
-            allowed.insert(allowed.end(), LICENCE_FILES.begin(), LICENCE_FILES.end());
-            for (std::string& name : allowed)
-                name = Lower(name);
+            std::vector<std::wstring> allowed = { std::filesystem::path(FS::PACKAGE_ARCHIVE_NAME).wstring(),
+                                                  std::filesystem::path(MANIFEST_FILE_NAME).wstring() };
+            for (const char* name : GAME_RUNTIME_FILES)
+            {
+                allowed.push_back(std::filesystem::path(name).wstring());
+            }
+            for (const char* name : LICENCE_FILES)
+            {
+                allowed.push_back(std::filesystem::path(name).wstring());
+            }
+            for (std::wstring& name : allowed)
+            {
+                name = LowerWide(name);
+            }
 
             std::vector<std::filesystem::path> loose;
             std::error_code                    error;
             for (auto it = std::filesystem::recursive_directory_iterator(outDir, error);
                  !error && it != std::filesystem::recursive_directory_iterator(); it.increment(error))
             {
-                if (!it->is_regular_file(error))
-                    continue;
                 const std::filesystem::path relative = it->path().lexically_relative(outDir);
+                const std::wstring          first    = LowerWide(relative.begin()->wstring());
+                if (it->is_directory(error) && !relative.has_parent_path() &&
+                    first == std::filesystem::path(LOGS_FOLDER_NAME).wstring())
+                {
+                    it.disable_recursion_pending();
+                    continue;
+                }
+                if (!it->is_regular_file(error))
+                {
+                    continue;
+                }
                 const bool atRoot = !relative.has_parent_path();
-                if (!atRoot || std::find(allowed.begin(), allowed.end(), Lower(relative.string())) == allowed.end())
+                if (!atRoot || std::find(allowed.begin(), allowed.end(), first) == allowed.end())
+                {
                     loose.push_back(it->path());
+                }
             }
             std::sort(loose.begin(), loose.end());
             return loose;
@@ -165,38 +251,69 @@ namespace Cooker
         // Pack: content into the staging folder and then the archive, runtime files and licences loose.
         void CookPacked(const CookPlan& plan, const std::filesystem::path& outDir, PackageResult& result)
         {
+            if (!plan.Errors.empty())
+            {
+                result.Errors.insert(result.Errors.end(), plan.Errors.begin(), plan.Errors.end());
+                return; // nothing is touched
+            }
+            const std::filesystem::path staging = PackageStagingDir(outDir);
+            if (staging.empty())
+            {
+                result.Errors.push_back("A packed game cannot be written to " + ToText(outDir) +
+                                        ": its staging folder goes beside it, so it must not be a drive root.");
+                return;
+            }
+
             CookPlan content;
             CookPlan root;
             for (const CookFile& file : plan.Files)
+            {
                 (IsRootFile(file) ? root : content).Files.push_back(file);
+            }
             content.Textures = plan.Textures;
 
-            const std::filesystem::path staging = PackageStagingDir(outDir);
-            const CookResult            cooked  = CookPackage(content, staging);
-            AddCounts(result, cooked);
+            AddCounts(result, CookPackage(content, staging));
             if (!result.Errors.empty())
-                return;
-            // Cooked over a loose package, this removes the content its manifest lists.
-            AddCounts(result, CookPackage(root, outDir));
-            if (!result.Errors.empty())
-                return;
-
-            std::error_code error;
-            const bool      changed = cooked.Copied != 0 || cooked.Removed != 0 || cooked.TexturesCompressed != 0 ||
-                                 !std::filesystem::is_regular_file(outDir / FS::PACKAGE_ARCHIVE_NAME, error);
-            if (changed)
             {
+                return;
+            }
+
+            // The archive first: until it exists, a loose package's content stays where it is.
+            std::error_code error;
+            const std::optional<std::string> stamp = ReadStamp(staging);
+            if (!stamp || stamp != CurrentStamp(staging, outDir))
+            {
+                std::filesystem::remove(staging / ARCHIVE_STAMP_FILE_NAME, error);
+                std::filesystem::create_directories(outDir, error);
                 result.ArchiveWritten = WriteArchive(content, staging, outDir, result.Errors);
-                if (!result.ArchiveWritten)
+                const std::optional<std::string> written = CurrentStamp(staging, outDir);
+                if (!result.ArchiveWritten || !written)
                 {
-                    // Forget the staging cook, so the next package copies everything and writes the archive.
-                    std::filesystem::remove(staging / MANIFEST_FILE_NAME, error);
                     return;
                 }
+                std::ofstream out(staging / ARCHIVE_STAMP_FILE_NAME, std::ios::binary);
+                out << *written << '\n'; // unwritten, the next pack writes the archive again
             }
-            RemoveEmptyFolders(outDir);
+
+            // Cooked over a loose package, this removes the content its manifest lists, and then the
+            // folders that removing it emptied (only those).
+            const std::vector<std::filesystem::path> held = ListNonEmptyFolders(outDir);
+            AddCounts(result, CookPackage(root, outDir));
+            for (const std::filesystem::path& folder : held)
+            {
+                if (std::filesystem::is_empty(folder, error) && !error)
+                {
+                    std::filesystem::remove(folder, error);
+                }
+            }
+            if (!result.Errors.empty())
+            {
+                return;
+            }
             for (const std::filesystem::path& file : FindLooseFiles(outDir))
-                result.Errors.push_back("A packed package must not contain " + file.string() + ".");
+            {
+                result.Errors.push_back("A packed package must not contain " + ToText(file) + ".");
+            }
         }
     }
 
@@ -231,10 +348,13 @@ namespace Cooker
         else
         {
             AddCounts(result, CookPackage(plan, desc.OutDir));
-            // An earlier packed package's archive would win over the loose files Game.exe now has.
+            // An earlier packed package's archive would win over the loose files Game.exe now has. Only
+            // once they are all there: a failed cook leaves a working packed package as it was.
             std::error_code error;
-            if (std::filesystem::remove(desc.OutDir / FS::PACKAGE_ARCHIVE_NAME, error))
+            if (result.Errors.empty() && std::filesystem::remove(desc.OutDir / FS::PACKAGE_ARCHIVE_NAME, error))
+            {
                 ++result.Removed;
+            }
         }
         if (!result.Errors.empty())
             return result;
