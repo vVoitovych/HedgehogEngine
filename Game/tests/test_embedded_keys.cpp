@@ -1,6 +1,7 @@
 #include "doctest/doctest/doctest.h"
 
 #include "EmbeddedKeys.hpp"
+#include "GameContent.hpp"
 
 #include "test_helpers.hpp"
 

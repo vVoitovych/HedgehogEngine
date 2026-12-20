@@ -115,4 +115,4 @@ include "HedgehogInput/Build-HedgehogInput.lua"
 
 include "HedgehogAudio/Build-HedgehogAudio.lua"
 include "HedgehogPhysics/Build-HedgehogPhysics.lua"
-include "HedgehogNavigation/Build-HedgehogNavigation.lua"
+include "HedgehogNavigation/Build-HedgehogNavigation.lua"

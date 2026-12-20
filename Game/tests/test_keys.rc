@@ -1,5 +1,7 @@
 // A key blob for GameTest's own executable: "HKEY", version 1, then 32 and 64 bytes of text. Not a
 // real game's keys; ReadEmbeddedKeys is tested against it.
+// Language neutral, as packaging writes it and ReadEmbeddedKeys finds it.
+LANGUAGE 0, 0
 HEDGEHOG_PACK_KEYS RCDATA
 BEGIN
     "HKEY", 1L,

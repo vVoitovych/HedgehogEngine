@@ -1,13 +1,9 @@
 #include "EmbeddedKeys.hpp"
 
-#include "FileSystem/api/PathUtils.hpp"
-
 #include "Logger/api/Logger.hpp"
 
 #include <algorithm>
-#include <cstring>
-#include <system_error>
-#include <utility>
+#include <string>
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -44,8 +40,8 @@ namespace Game
         if (blob.size() != EMBEDDED_KEYS_SIZE ||
             !std::equal(EMBEDDED_KEYS_MAGIC.begin(), EMBEDDED_KEYS_MAGIC.end(), blob.begin()))
         {
-            LOGERROR("Game: this executable's embedded keys are not a key blob (", blob.size(), " bytes). "
-                     "Reinstall the game.");
+            LOGERROR("Game: this executable's embedded keys are not a key blob (" + std::to_string(blob.size()) +
+                     " bytes). Reinstall the game.");
             return std::nullopt;
         }
         uint32_t version = 0;
@@ -55,8 +51,8 @@ namespace Game
         }
         if (version != EMBEDDED_KEYS_VERSION)
         {
-            LOGERROR("Game: this executable's embedded keys are version ", version, ", not ", EMBEDDED_KEYS_VERSION,
-                     ". Reinstall the game.");
+            LOGERROR("Game: this executable's embedded keys are version " + std::to_string(version) + ", not " +
+                     std::to_string(EMBEDDED_KEYS_VERSION) + ". Reinstall the game.");
             return std::nullopt;
         }
         FS::PackKeys keys;
@@ -67,20 +63,29 @@ namespace Game
 
     EmbeddedKeys ReadEmbeddedKeys(void* module)
     {
-        const HMODULE handle   = static_cast<HMODULE>(module);
-        const HRSRC   resource = FindResourceW(handle, EMBEDDED_KEYS_RESOURCE, MAKEINTRESOURCEW(10)); // RT_RCDATA
+        const HMODULE handle = static_cast<HMODULE>(module);
+        // Language neutral only, as packaging writes it: two blobs under two languages would make the
+        // one found depend on the player's locale.
+        const HRSRC resource = FindResourceExW(handle, MAKEINTRESOURCEW(10) /* RT_RCDATA */, EMBEDDED_KEYS_RESOURCE,
+                                               MAKELANGID(LANG_NEUTRAL, SUBLANG_NEUTRAL));
         if (resource == nullptr)
         {
             return {};
         }
+        EmbeddedKeys result;
+        result.Is = EmbeddedKeys::State::Malformed;
         const DWORD   size   = SizeofResource(handle, resource);
         const HGLOBAL loaded = LoadResource(handle, resource);
-        const void*   data   = loaded != nullptr ? LockResource(loaded) : nullptr;
-        EmbeddedKeys  result;
-        result.Is = EmbeddedKeys::State::Malformed;
+        if (loaded == nullptr)
+        {
+            LOGERROR("Game: this executable's embedded keys cannot be loaded (error " + std::to_string(GetLastError()) +
+                     ").");
+            return result;
+        }
+        const void* data = LockResource(loaded);
         if (data == nullptr)
         {
-            LOGERROR("Game: this executable's embedded keys cannot be loaded (error ", GetLastError(), ").");
+            LOGERROR("Game: this executable's embedded keys cannot be locked.");
             return result;
         }
         result.Keys = ParseEmbeddedKeys({ static_cast<const std::byte*>(data), size });
@@ -89,60 +94,5 @@ namespace Game
             result.Is = EmbeddedKeys::State::Present;
         }
         return result;
-    }
-
-    GameContent ChooseGameContent(const std::filesystem::path& folder, const EmbeddedKeys& keys, bool projectGiven)
-    {
-        GameContent content;
-        if (keys.Is == EmbeddedKeys::State::Malformed)
-        {
-            return content; // logged where it was read
-        }
-        const bool                  keyed = keys.Is == EmbeddedKeys::State::Present;
-        const std::filesystem::path path  = folder / FS::PACKAGE_ARCHIVE_NAME;
-        std::error_code             error;
-        const bool                  present = std::filesystem::exists(path, error);
-        if (error)
-        {
-            // Not knowing is not "none": falling back to loose files is what a damaged install must never do.
-            LOGERROR("Game: cannot tell whether ", FS::PACKAGE_ARCHIVE_NAME, " is beside the executable: ",
-                     error.message());
-            return content;
-        }
-        if (keyed && projectGiven)
-        {
-            LOGERROR("Game: --project cannot be used with this game, which plays only its own ",
-                     FS::PACKAGE_ARCHIVE_NAME, ".");
-            return content;
-        }
-        if (!present)
-        {
-            if (keyed)
-            {
-                LOGERROR("Game: ", FS::PACKAGE_ARCHIVE_NAME, ", which holds this game's content, is not beside "
-                         "the executable. Reinstall the game; loose files are never used in its place.");
-                return content;
-            }
-            content.Ok = true;
-            return content;
-        }
-        if (projectGiven)
-        {
-            LOGERROR("Game: --project cannot be used beside ", FS::PACKAGE_ARCHIVE_NAME, ", which holds this game's "
-                     "content. Move the executable away from it to play another project.");
-            return content;
-        }
-        // With keys, only the signed open: the encryption key alone would accept an archive re-sealed
-        // without its signature.
-        content.Archive = keyed ? FS::PackArchive::Open(path, *keys.Keys) : FS::PackArchive::Open(path);
-        if (!content.Archive)
-        {
-            LOGERROR("Game: ", FS::PACKAGE_ARCHIVE_NAME, keyed ? " is not this game's content" : " is damaged or "
-                     "not a package archive", " (see above). Reinstall the game; loose files are never used in its "
-                     "place.");
-            return content;
-        }
-        content.Ok = true;
-        return content;
     }
 }

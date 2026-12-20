@@ -3,15 +3,17 @@ project "GameTest"
     language "C++"
     cppdialect "C++20"
 
-    -- Game.exe is an executable, so its EmbeddedKeys is compiled here directly. test_keys.rc gives
-    -- this executable a key resource of its own, so reading one is tested on a real module.
-    files { "**.hpp", "**.cpp", "**.rc", "../EmbeddedKeys.hpp", "../EmbeddedKeys.cpp" }
+    -- Game.exe is an executable, so its EmbeddedKeys and GameContent are compiled here directly.
+    -- test_keys.rc gives this executable a key resource of its own, so reading one is tested on a
+    -- real module.
+    files { "**.hpp", "**.cpp", "**.rc", "../EmbeddedKeys.hpp", "../EmbeddedKeys.cpp",
+            "../GameContent.hpp", "../GameContent.cpp" }
 
     includedirs
     {
         "../../ThirdParty",
         "../..",           -- "FileSystem/api/...", "Logger/api/..."
-        "..",              -- "EmbeddedKeys.hpp"
+        "..",              -- "EmbeddedKeys.hpp", "GameContent.hpp"
         "../../FileSystem/tests",
         "."
     }

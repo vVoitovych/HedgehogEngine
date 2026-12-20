@@ -4,7 +4,7 @@
 //
 // A Game.hpak beside the executable is the whole game: engine and project content come from it
 // alone, a present but unreadable archive ends the game, and --project is refused beside it. A
-// packaged Game.exe carries its game's keys (EmbeddedKeys.hpp): then only the Game.hpak signed for
+// packaged Game.exe carries its game's keys (EmbeddedKeys.hpp, GameContent.hpp): then only the Game.hpak signed for
 // it is played, and a missing, plain or foreign one ends the game.
 // Without an archive, the project is the nearest Project.yaml above the executable (the repository in a
 // dev tree, the game's own folder once packaged), or the one --project names. Its window opens as the
@@ -12,7 +12,7 @@
 // Exits nonzero when the game cannot start or, in a build with Vulkan validation, on any
 // validation error.
 
-#include "EmbeddedKeys.hpp"
+#include "GameContent.hpp"
 
 #include "HedgehogRuntime/api/GameRuntime.hpp"
 #include "HedgehogRenderer/Renderer.hpp"
@@ -81,7 +81,6 @@ namespace
             return std::nullopt;
         return root;
     }
-
 }
 
 int main(int argc, char* argv[])
