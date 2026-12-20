@@ -32,14 +32,29 @@ exe, `.pdb`/`.ilk`/`.lib`, `DialogueWindows.dll`, anything named imgui, or a GLS
 `PackageDesc::Pack` (the default; `Cooker --no-pack` and `PackageGame.bat --no-pack` turn it off, Build Game keeps it)
 puts content into `<out>/Game.hpak`. Content is cooked incrementally into
 `PackageStagingDir(out)` (`<out>.cook`, beside the package; it belongs to the Cooker and stays when packaging goes
-back to loose). The archive is rewritten unless `archive.stamp` there says it was last written from the staging
-folder as it is now (the staging manifest's hash and the archive's size), so an interrupted pack or a replaced archive
-is fixed by the next one. The archive is written **before** the runtime files and licences are cooked into `<out>`:
-that cook removes the content an earlier loose package's manifest lists, and the folders it emptied, and nothing else.
-A packed package may then hold only those files, `Game.hpak`, `manifest.yaml` and `Logs/` (a crashed run's log); any
-other file fails it. A plan error fails a packed package before anything is written. A successful loose package
-removes a `Game.hpak` left by a packed one (it would win over the loose files). The archive is plain until the
-encryption tickets wire a key in.
+back to loose).
+
+A packed package is encrypted and signed with **fresh keys every time it is written** (`FS::GeneratePackSecrets`),
+and its `Game.exe` is a copy of the binaries' one carrying `PackKeys` (`EmbedKeys.hpp`: `EmbedKeys` writes the
+language-neutral RCDATA resource `FS::PACK_KEYS_RESOURCE_NAME` with `UpdateResourceW`, keeping the exe's other
+resources; `ReadEmbeddedKeys` reads it back, and the pack checks it does). The secrets are wiped once both are written:
+no key is stored, logged, or put anywhere but that `Game.exe` (CookerTest checks the staging folder and every other
+package file). `Game.exe` is therefore not cooked into `<out>` with the other runtime files in a packed package; the
+binaries' `Game.exe` is never modified, and a loose package copies the plain one back.
+
+Both are made again unless `archive.stamp` in the staging folder says they were made from it and from the binaries'
+`Game.exe` as they are now (the staging manifest's hash, the archive's size, and both `Game.exe` hashes), so an
+interrupted pack, a replaced file or a rebuilt `Game.exe` is fixed by the next one. They are written beside their
+places as `Game.hpak.new` and `Game.exe.new`, then the runtime files and licences are cooked into `<out>` (removing the
+content an earlier loose package's manifest lists, and the folders it emptied, and nothing else), then both are swapped
+in, the previous ones kept as `.old` until both are in place and put back if either rename fails (the game running):
+a failed packed run over a packed package leaves it working. A run cleans up `.new`/`.old` files an interrupted one
+left. A packed package may then hold only those files, `Game.hpak`, `manifest.yaml` and `Logs/` (a crashed run's log);
+any other file fails it. A plan error fails a packed package before anything is written. A successful loose package
+removes a `Game.hpak` left by a packed one (it would win over the loose files).
+
+**Code signing:** `UpdateResourceW` changes `Game.exe`, so sign the package's `Game.exe` (signtool) after packaging,
+never before.
 
 ## Texture compression (`TextureCompression.hpp`)
 

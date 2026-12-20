@@ -2,10 +2,15 @@
 
 // The fixture project the Cooker's tests cook and package. Test code only.
 
+#include "EmbedKeys.hpp"
+#include "FileSystem/api/PackArchive.hpp"
+#include "FileSystem/api/PathUtils.hpp"
 #include "FileSystem/tests/test_helpers.hpp"
 
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -108,4 +113,26 @@ Scene:
             std::filesystem::remove_all(Folder, error);
         }
     };
+
+    // Writes a real executable, this test's own, as binaries/Game.exe: packing puts the keys into the
+    // package's copy of it, which needs an image with resources.
+    inline void WriteGameExecutable(const std::filesystem::path& binaries)
+    {
+        char* self = nullptr; // the narrow name: the test starts in main, so _wpgmptr is not set
+        REQUIRE(_get_pgmptr(&self) == 0);
+        REQUIRE(self != nullptr);
+        std::filesystem::copy_file(self, binaries / "Game.exe", std::filesystem::copy_options::overwrite_existing);
+    }
+
+    // A packed package's archive, opened as the game opens it: with the keys its Game.exe carries.
+    // nullptr when Game.exe carries none or the archive does not open with them.
+    inline std::shared_ptr<const FS::PackArchive> OpenPackedArchive(const std::filesystem::path& outDir)
+    {
+        const std::optional<FS::PackKeys> keys = Cooker::ReadEmbeddedKeys(outDir / "Game.exe");
+        if (!keys)
+        {
+            return nullptr;
+        }
+        return FS::PackArchive::Open(outDir / FS::PACKAGE_ARCHIVE_NAME, *keys);
+    }
 }

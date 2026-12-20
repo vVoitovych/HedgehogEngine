@@ -81,6 +81,7 @@ Scene:
                 Project.WriteFile(licence, std::string("text of ") + licence);
             for (const char* file : Cooker::GAME_RUNTIME_FILES)
                 Binaries.WriteFile(file, std::string("binary ") + file);
+            WriteGameExecutable(Binaries.Path());
 
             Project.WriteFile("Assets/Scenes/Level.yaml", TERRAIN_LEVEL);
             Project.WriteFile("Assets/Textures/crate.tga", MakeTga(16, 8, 0));
@@ -247,7 +248,7 @@ TEST_CASE("Package - packed, Game.hpak holds every compressed sibling with the b
     REQUIRE(packed.Errors.empty());
     CHECK(fixture.Siblings().empty()); // none loose
 
-    const auto archive = FS::PackArchive::Open(fixture.Out.Path() / FS::PACKAGE_ARCHIVE_NAME);
+    const auto archive = OpenPackedArchive(fixture.Out.Path());
     REQUIRE(archive != nullptr);
     for (size_t i = 0; i < siblings.size(); ++i)
     {
