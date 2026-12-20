@@ -22,11 +22,16 @@ REM A project named on the command line is relative to the caller's folder.
 set "PROJECT="
 set "NO_PACK="
 :arguments
-if "%~1"=="" goto :arguments_done
-if /i "%~1"=="--no-pack" (
+if [%1]==[] goto :arguments_done
+set "ARGUMENT=%~1"
+if not defined ARGUMENT (
+    echo [ERROR] An empty argument. Usage: PackageGame.bat [project folder] [--no-pack]
+    exit /b 1
+)
+if /i "!ARGUMENT!"=="--no-pack" (
     set "NO_PACK=--no-pack"
 ) else if defined PROJECT (
-    echo [ERROR] Unexpected argument %~1. Usage: PackageGame.bat [project folder] [--no-pack]
+    echo [ERROR] Unexpected argument "!ARGUMENT!". Usage: PackageGame.bat [project folder] [--no-pack]
     exit /b 1
 ) else (
     set "PROJECT=%~f1"
@@ -75,7 +80,7 @@ set "CHECK=%TEMP%\HedgehogPackageCheck_%RANDOM%%RANDOM%"
 robocopy "%OUT%" "%CHECK%" /e /nfl /ndl /njh /njs /nc /ns /np >nul
 if errorlevel 8 (
     echo [ERROR] Could not copy the package to %CHECK%.
-    goto :fail
+    goto :check_failed
 )
 
 if defined NO_PACK (
@@ -88,9 +93,17 @@ if defined NO_PACK (
         echo [ERROR] The package holds no Game.hpak.
         goto :check_failed
     )
-    for %%f in (Assets Content HedgehogEngine Project.yaml engine_settings.yaml) do (
-        if exist "%CHECK%\%%f" (
-            echo [ERROR] A packed package holds loose content: %%f.
+    REM Only what a packed game may hold beside its archive: the runtime, the licences, the
+    REM manifest and Game.exe's Logs folder. Anything else is content that should be in Game.hpak.
+    for /f "delims=" %%e in ('dir /b /a "%CHECK%"') do (
+        set "ALLOWED="
+        if /i "%%~xe"==".exe" set "ALLOWED=1"
+        if /i "%%~xe"==".dll" set "ALLOWED=1"
+        for %%a in (Game.hpak manifest.yaml LICENSE.txt THIRD_PARTY_NOTICES.md Logs) do (
+            if /i "%%e"=="%%a" set "ALLOWED=1"
+        )
+        if not defined ALLOWED (
+            echo [ERROR] A packed package holds loose content: %%e.
             goto :check_failed
         )
     )
@@ -106,18 +119,29 @@ if not "%RUN_RESULT%"=="0" (
 if not defined NO_PACK (
     echo === Checking that the packed game refuses what it must ===
     start "" /wait "%CHECK%\Game.exe" --frames 1 --project "%PROJECT%"
-    if not errorlevel 1 (
+    set "REFUSED=!ERRORLEVEL!"
+    if "!REFUSED!"=="0" (
         echo [ERROR] Game.exe ran with --project beside its Game.hpak.
         goto :check_failed
     )
-    powershell -NoProfile -Command "$f = [IO.File]::Open('%CHECK%\Game.hpak', 'Open', 'Write'); $f.SetLength(4096); $f.Close()"
+    if !REFUSED! LSS 0 (
+        echo [ERROR] Game.exe crashed, exit code !REFUSED!, given --project beside its Game.hpak.
+        goto :check_failed
+    )
+    REM The path comes from the environment, so no character in it can break the command.
+    powershell -NoProfile -Command "$f = [IO.File]::Open((Join-Path $env:CHECK 'Game.hpak'), 'Open', 'Write'); $f.SetLength(4096); $f.Close()"
     if errorlevel 1 (
         echo [ERROR] Could not truncate the copy of Game.hpak.
         goto :check_failed
     )
     start "" /wait "%CHECK%\Game.exe" --frames 1
-    if not errorlevel 1 (
+    set "REFUSED=!ERRORLEVEL!"
+    if "!REFUSED!"=="0" (
         echo [ERROR] Game.exe ran from a truncated Game.hpak.
+        goto :check_failed
+    )
+    if !REFUSED! LSS 0 (
+        echo [ERROR] Game.exe crashed, exit code !REFUSED!, on a truncated Game.hpak.
         goto :check_failed
     )
 )
@@ -128,7 +152,7 @@ popd
 exit /b 0
 
 :check_failed
-rmdir /s /q "%CHECK%"
+if exist "%CHECK%" rmdir /s /q "%CHECK%"
 :fail
 popd
 exit /b 1

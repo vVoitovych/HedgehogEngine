@@ -88,7 +88,7 @@ namespace
         }
         if (arguments.Valid && (!arguments.Project || !arguments.Out))
         {
-            LOGERROR("Cooker: usage: Cooker.exe --project <folder> --out <folder> [--scene <assets://...>]... [--glslc <exe>] [--binaries <folder>] [--engine <folder>] [--package] [--no-pack] [--all-scenes] [--no-compress-textures]");
+            LOGERROR("Cooker: usage: Cooker.exe --project <folder> --out <folder> [--scene <assets://...>]... [--glslc <exe>] [--binaries <folder>] [--engine <folder>] [--package [--no-pack]] [--all-scenes] [--no-compress-textures]");
             arguments.Valid = false;
         }
         if (arguments.Valid && !arguments.Pack && !arguments.Package)
