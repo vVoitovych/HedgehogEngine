@@ -84,7 +84,15 @@ namespace
     {
         const std::filesystem::path path = FS::GetExecutableDirectory() / FS::PACKAGE_ARCHIVE_NAME;
         std::error_code             error;
-        if (!std::filesystem::exists(path, error))
+        const bool                  present = std::filesystem::exists(path, error);
+        if (error)
+        {
+            // Not knowing is not "none": falling back to loose files is what a damaged install must never do.
+            LOGERROR("Game: cannot tell whether ", FS::PACKAGE_ARCHIVE_NAME, " is beside the executable: ",
+                     error.message());
+            return false;
+        }
+        if (!present)
         {
             return true;
         }
@@ -110,9 +118,13 @@ int main(int argc, char* argv[])
 {
     const GameArguments arguments = ParseArguments(argc, argv);
     if (!arguments.Valid)
+    {
         return EXIT_FAILURE;
+    }
     if (!UsePackageArchive(arguments))
+    {
         return EXIT_FAILURE;
+    }
 
     if (arguments.Project)
     {
