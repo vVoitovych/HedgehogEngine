@@ -112,7 +112,7 @@ Hard rules:
 Frame budget: **16.6 ms in Release** at the default window size. Weigh it in anything touching the frame loop,
 passes, ECS iteration or per-frame allocation. **No optimisation without a before/after number** from
 `Editor.exe --benchmark` in Release, quoted in the PR; the baseline and method are in `PERFORMANCE.md`. Per-pass rows
-are CPU record times; GPU time is the `gpu avg ms` column. Tracy (0.13.1, `TRACY_ON_DEMAND`) is linked in Release;
+are CPU record times; GPU time is the `gpu avg ms` column. Tracy (0.13.1, `TRACY_ON_DEMAND`, localhost only) is linked in Release;
 zones are `HH_PROFILE_ZONE("name")` from `Profiler/api/Profiler.hpp`.
 
 ## Testing

@@ -16,7 +16,7 @@ library names are in `Dependencies.lua` (`IncludeDir.*`).
 | doctest | | tests |
 | Lua | v5.4.9 (312b9efa) | stay on 5.4: sol2 does not handle 5.5's `lua_newstate(seed)`. Compiled as C |
 | sol2 | v3.5.0 (9190880c) | header-only; include only through `HedgehogScripting/api/Sol.hpp` |
-| Tracy | 0.13.1 | client linked in Release, `TRACY_ON_DEMAND` |
+| Tracy | 0.13.1 | client linked in Release, `TRACY_ON_DEMAND`, `TRACY_ONLY_LOCALHOST` (listens on 127.0.0.1 only) |
 | miniaudio | 0.11.25 (9634bedb) | one C static lib from `ThirdParty/miniaudio/MiniaudioImpl.c`; only HedgehogAudio's `src/` includes it |
 | Jolt Physics | v5.6.0 (e77f1755) | static lib, compute backends and shaders left out; only HedgehogPhysics' `src/` includes it |
 | Recast & Detour | 6dc1667 (1.6.0) | `RecastNavigation` static lib (Recast and Detour sources only); only HedgehogNavigation's `src/` |

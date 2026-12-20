@@ -36,9 +36,10 @@ Release builds link the [Tracy](https://github.com/wolfpld/tracy) 0.13.1 client
 (`TRACY_ENABLE` + `TRACY_ON_DEMAND` — dormant until a server connects;
 `TRACY_ONLY_LOCALHOST` — it listens on 127.0.0.1:8086 only, so a shipped Release `Game.exe`
 accepts no profiler from another machine). Start the Tracy server GUI on the same machine,
-run the Editor (or `Game.exe`), connect, and you get per-frame zones for
+run the Editor (or `Game.exe`), connect (the server finds the client; by hand, use 127.0.0.1,
+not `::1`), and you get per-frame zones for
 every render pass (`HH_PROFILE_ZONE` in `HedgehogRenderer/src/`) plus frame
-marks. Add zones to new code via `Profiling/Profiler.hpp`.
+marks. Add zones to new code via `Profiler/api/Profiler.hpp`.
 
 ## Baseline
 
