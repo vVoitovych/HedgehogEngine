@@ -246,7 +246,7 @@ memory-mapped and safe from any thread. All values are little-endian.
 |------|----------|
 | Header (48 bytes) | magic `HPAK`, u32 version (2), u32 flags (bit 0: encrypted, bit 1: signed, only with bit 0; any other is refused), u32 reserved, u64 table offset, u64 table size, 16-byte archive ID (zero when plain) |
 | Data | each file's bytes, back to back from byte 48, in table order |
-| Table | u32 count; per file: u16 path length, UTF-8 path, u64 size, u64 data offset, u64 first chunk; when encrypted, then a 16-byte tag per chunk |
+| Table | u32 count; per file: u16 path length, UTF-8 path, u64 size, u64 data offset, u64 first chunk; when encrypted, then a 16-byte tag per chunk; when signed, then a 32-byte SHA-256 of each sealed chunk |
 | Signature | when signed: 64 bytes, ECDSA P-256 over SHA-256 (r then s) of the header followed by the sealed table; not counted in the table size |
 
 - Paths inside the archive are relative, use forward slashes and are folded (`.`, `..`, repeated slashes). Lookup
@@ -268,10 +268,11 @@ memory-mapped and safe from any thread. All values are little-endian.
 - Encryption hides the content and catches changes to an archive, but the key ships with the game, so whoever extracts
   it can seal content of their own. A signed archive (`PackWriter::Write(target, PackSecrets)`,
   `PackArchive::Open(path, PackKeys)`) closes that: the packager signs the header and the sealed table with a private
-  key that never ships, and the game holds only the public key. The table holds every chunk's tag, so the signature
-  covers all the data without it being read at open. `Open` checks the signature before decrypting anything and
-  refuses an unsigned archive, one signed with another key, and any change to the header, table or signature; a chunk
-  resealed with the right encryption key fails its read against the signed tag, or `Open` if its tag was rewritten.
-  `PackKeys` (encryption key and public key) is what a game holds; `PackSecrets` adds the signing key;
-  `GeneratePackSecrets()` makes a fresh set. Both wipe themselves when destroyed. Any archive signed with the same keys
-  still opens in place of another (an older build): fresh keys per package prevent that.
+  key that never ships, and the game holds only the public key. The signed table holds a SHA-256 of every sealed chunk,
+  checked when that chunk is read, so the signature covers all the data without it being read at open. The GCM tags
+  could not do this: whoever holds the encryption key can change a chunk and keep its tag (FileSystemTest forges one).
+  `Open` checks the signature before decrypting anything and refuses an unsigned archive and any header or table not
+  signed by the signing key; a changed chunk fails its read. `PackKeys` (encryption key and public key) is what a game
+  holds; `PackSecrets` adds the signing key; `GeneratePackSecrets()` makes a fresh set. Both wipe themselves when
+  destroyed. Any archive signed with the same keys still opens in place of another (an older build): fresh keys per
+  package prevent that.

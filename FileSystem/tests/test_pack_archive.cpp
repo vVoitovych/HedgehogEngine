@@ -11,6 +11,7 @@
 #include <fstream>
 #include <functional>
 #include <iterator>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
@@ -500,9 +501,11 @@ namespace
     public:
         ErrorCount()
             : m_Sink(EngineLogger::Logger::Instance().AddSink(
-                  [this](EngineLogger::LogLevel level, const std::string&) {
+                  [this](EngineLogger::LogLevel level, const std::string& message) {
                 if (level == EngineLogger::LogLevel::Error)
                 {
+                    const std::lock_guard lock(m_Mutex);
+                    m_Last = message;
                     ++m_Count;
                 }
             }))
@@ -515,7 +518,16 @@ namespace
         // The errors since the last call.
         int Take() { return m_Count.exchange(0); }
 
+        // The last error logged.
+        std::string Last()
+        {
+            const std::lock_guard lock(m_Mutex);
+            return m_Last;
+        }
+
     private:
+        std::mutex       m_Mutex;
+        std::string      m_Last;
         std::atomic<int> m_Count{ 0 };
         int              m_Sink = 0;
     };
@@ -834,6 +846,7 @@ TEST_CASE("PackArchive - a chunk resealed with the right key is read if unsigned
         {
             CHECK(archive == nullptr); // its tag no longer matches the signed table
             CHECK(errors.Take() == 1);
+            CHECK(errors.Last().find("signature does not match") != std::string::npos);
         }
     }
 }
@@ -853,6 +866,7 @@ TEST_CASE("PackArchive - an archive rebuilt with the right encryption key and an
     ErrorCount errors;
     CHECK(PackArchive::Open(fixture.Archive, TestSecrets().Keys) == nullptr);
     CHECK(errors.Take() == 1);
+    CHECK(errors.Last().find("signature does not match") != std::string::npos);
     CHECK(PackArchive::Open(fixture.Archive, other->Keys) != nullptr); // its own public key accepts it
 }
 
@@ -897,6 +911,7 @@ TEST_CASE("PackArchive - a changed header, table or signature byte of a signed a
         Overwrite(fixture.Archive, bytes);
         CHECK(fixture.Open() == nullptr);
         CHECK(errors.Take() == 1);
+        CHECK(errors.Last().find("signature does not match") != std::string::npos); // checked before decrypting
     }
     Overwrite(fixture.Archive, good.substr(0, good.size() - 1)); // a signature byte short
     CHECK(fixture.Open() == nullptr);

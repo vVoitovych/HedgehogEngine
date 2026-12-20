@@ -187,27 +187,54 @@ namespace FS
 
     std::optional<PackSecrets> GeneratePackSecrets()
     {
-        PackSecrets                         secrets;
-        std::optional<Crypto::EcdsaKeyPair> pair = Crypto::GenerateEcdsaKeyPair();
-        const bool made = Crypto::RandomBytes(secrets.Keys.Encryption) && pair &&
-                          pair->PublicKey.size() == PACK_PUBLIC_KEY_SIZE &&
-                          pair->PrivateKey.size() == PACK_SIGNING_KEY_SIZE;
-        if (made)
+        try
         {
-            std::copy(pair->PublicKey.begin(), pair->PublicKey.end(), secrets.Keys.Verification.begin());
-            std::copy(pair->PrivateKey.begin(), pair->PrivateKey.end(), secrets.Signing.begin());
+            PackSecrets                         secrets;
+            std::optional<Crypto::EcdsaKeyPair> pair = Crypto::GenerateEcdsaKeyPair();
+            const bool made = Crypto::RandomBytes(secrets.Keys.Encryption) && pair &&
+                              pair->PublicKey.size() == PACK_PUBLIC_KEY_SIZE &&
+                              pair->PrivateKey.size() == PACK_SIGNING_KEY_SIZE;
+            if (made)
+            {
+                std::copy(pair->PublicKey.begin(), pair->PublicKey.end(), secrets.Keys.Verification.begin());
+                std::copy(pair->PrivateKey.begin(), pair->PrivateKey.end(), secrets.Signing.begin());
+            }
+            if (pair)
+            {
+                Crypto::Wipe(pair->PrivateKey);
+            }
+            if (!made)
+            {
+                LOGERROR("[Pack] No archive keys could be made: the system's cryptography failed.");
+                return std::nullopt;
+            }
+            return secrets;
         }
-        if (pair)
+        catch (const std::exception& exception)
         {
-            Crypto::Wipe(pair->PrivateKey);
-        }
-        if (!made)
-        {
-            LOGERROR("[Pack] No archive keys could be made: the system's cryptography failed.");
+            LOGERROR("[Pack] No archive keys could be made: ", exception.what(), ".");
             return std::nullopt;
         }
-        return secrets;
     }
+
+    namespace
+    {
+        // Runs open, so that nothing it throws (an allocation failing) leaves the DLL.
+        template<typename Open>
+        std::shared_ptr<const PackArchive> Guarded(const Open& open)
+        {
+            try
+            {
+                return open();
+            }
+            catch (const std::exception& exception)
+            {
+                LOGERROR("[Pack] An archive cannot be opened: ", exception.what(), ".");
+                return nullptr;
+            }
+        }
+    }
+
 
     PackArchive::~PackArchive()
     {
@@ -216,17 +243,17 @@ namespace FS
 
     std::shared_ptr<const PackArchive> PackArchive::Open(const std::filesystem::path& path)
     {
-        return OpenWith(path, nullptr, nullptr);
+        return Guarded([&] { return OpenWith(path, nullptr, nullptr); });
     }
 
     std::shared_ptr<const PackArchive> PackArchive::Open(const std::filesystem::path& path, const PackKey& key)
     {
-        return OpenWith(path, &key, nullptr);
+        return Guarded([&] { return OpenWith(path, &key, nullptr); });
     }
 
     std::shared_ptr<const PackArchive> PackArchive::Open(const std::filesystem::path& path, const PackKeys& keys)
     {
-        return OpenWith(path, &keys.Encryption, &keys.Verification);
+        return Guarded([&] { return OpenWith(path, &keys.Encryption, &keys.Verification); });
     }
 
     std::shared_ptr<const PackArchive> PackArchive::OpenWith(const std::filesystem::path& path, const PackKey* key,
@@ -257,19 +284,20 @@ namespace FS
             LOGERROR("[Pack] ", label, " is not a valid archive: ", error, ".");
             return nullptr;
         }
-        const bool encrypted = (header->Flags & PACK_FLAG_ENCRYPTED) != 0;
-        if (encrypted != (key != nullptr))
-        {
-            LOGERROR("[Pack] ", label,
-                     encrypted ? " is encrypted, and no key was given." : " is not encrypted, but a key was given.");
-            return nullptr;
-        }
+        // The signature first, so opening with PackKeys names what matters: an archive not signed for it.
         const bool signedArchive = (header->Flags & PACK_FLAG_SIGNED) != 0;
         if (signedArchive != (verification != nullptr))
         {
             LOGERROR("[Pack] ", label,
                      signedArchive ? " is signed: open it with its PackKeys, so its signature is checked."
-                                   : " is not signed, so it is refused: only an archive signed for this game is opened.");
+                                   : " is not signed, so it is refused: only an archive signed for this game opens.");
+            return nullptr;
+        }
+        const bool encrypted = (header->Flags & PACK_FLAG_ENCRYPTED) != 0;
+        if (encrypted != (key != nullptr))
+        {
+            LOGERROR("[Pack] ", label,
+                     encrypted ? " is encrypted, and no key was given." : " is not encrypted, but a key was given.");
             return nullptr;
         }
 
@@ -310,11 +338,11 @@ namespace FS
                          " cannot be opened: its table fails to authenticate (a wrong key, or a changed archive).");
                 return nullptr;
             }
-            table = PackFormat::ParseTable(*plain, header->TableOffset, true, error);
+            table = PackFormat::ParseTable(*plain, header->TableOffset, true, signedArchive, error);
         }
         else
         {
-            table = PackFormat::ParseTable(sealedTable, header->TableOffset, false, error);
+            table = PackFormat::ParseTable(sealedTable, header->TableOffset, false, false, error);
         }
         if (!table)
         {
@@ -323,7 +351,9 @@ namespace FS
         }
 
         archive->m_Entries   = std::move(table->Entries);
-        archive->m_ChunkTags = std::move(table->ChunkTags);
+        archive->m_ChunkTags    = std::move(table->ChunkTags);
+        archive->m_ChunkDigests = std::move(table->ChunkDigests);
+        archive->m_Signed       = signedArchive;
         archive->m_Index.reserve(archive->m_Entries.size());
         for (size_t i = 0; i < archive->m_Entries.size(); ++i)
         {
@@ -354,6 +384,20 @@ namespace FS
             return false; // a disk error, not a changed archive
         }
         std::memcpy(sealed.data() + length, m_ChunkTags.data() + chunk * PACK_TAG_SIZE, PACK_TAG_SIZE);
+
+        // Signed: the chunk must be the one the signed table names. Its GCM tag cannot show that, since whoever
+        // holds the encryption key can change a chunk and keep its tag.
+        if (m_Signed)
+        {
+            const std::optional<Crypto::Sha256Digest> digest = Crypto::Sha256(std::span(sealed.data(), length));
+            if (!digest || chunk >= m_ChunkDigests.size() / PACK_DIGEST_SIZE ||
+                std::memcmp(digest->data(), m_ChunkDigests.data() + chunk * PACK_DIGEST_SIZE, PACK_DIGEST_SIZE) != 0)
+            {
+                LOGERROR("[Pack] Chunk ", index, " of '", entry.Path,
+                         "' does not match its signed digest: the archive was changed.");
+                return false;
+            }
+        }
 
         // A changed byte, or a chunk moved from elsewhere (its nonce is its index), fails here.
         std::optional<std::vector<std::byte>> plain =
