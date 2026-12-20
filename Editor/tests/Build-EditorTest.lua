@@ -37,6 +37,8 @@ project "EditorTest"
         "../Tools/NewProjectCheck.cpp",
         "../Tools/GameBinaries.hpp",
         "../Tools/GameBinaries.cpp",
+        "../Tools/BuildGameCheck.hpp",
+        "../Tools/BuildGameCheck.cpp",
         "../Tools/CursorGate.hpp",
         "../Tools/CursorGate.cpp",
         "../Tools/AnimatorControllerEditor/ControllerEditing.hpp",

@@ -25,6 +25,8 @@ in its toolbar, and the engine hot-reloads the saved file within a second.
   (export for Perfetto). GPU and Rendering modules turn per-command GPU timing on only while shown.
 - **InputActionsWindow**: edits a copy of the project's input actions; Listen uses `FindNewPress`.
 - **ProjectSettingsWindow**, **NewProjectWindow** (`NewProjectCheck` decides when Create is enabled),
-  **BuildGameWindow** (calls `Cooker::PackageGame`; `GameBinaries` picks the Release binaries folder or warns),
+  **BuildGameWindow** (calls `Cooker::PackageGame`; `GameBinaries` picks the Release binaries folder or warns; "Pack
+  content into Game.hpak", on by default, shows the `<output>.cook` staging folder, and `BuildGameCheck` refuses a drive
+  root while it is on),
   **ShaderWindow**, **PipelineWindow**, **VertexDescriptionWindow**.
 - **CursorGate**: when a script's cursor request applies in the editor.
