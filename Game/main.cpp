@@ -2,8 +2,10 @@
 //
 //   Game.exe [--frames N] [--project <folder or Project.yaml>]
 //
-// The project is the nearest Project.yaml above the executable (the repository in a dev tree,
-// the game's own folder once packaged), or the one --project names. Its window opens as the
+// A Game.hpak beside the executable is the whole game: engine and project content come from it
+// alone, a present but unreadable archive ends the game, and --project is refused beside it.
+// Without one, the project is the nearest Project.yaml above the executable (the repository in a
+// dev tree, the game's own folder once packaged), or the one --project names. Its window opens as the
 // project describes, and its startup scene plays until the window closes or N frames have run.
 // Exits nonzero when the game cannot start or, in a build with Vulkan validation, on any
 // validation error.
@@ -11,6 +13,7 @@
 #include "HedgehogRuntime/api/GameRuntime.hpp"
 #include "HedgehogRenderer/Renderer.hpp"
 
+#include "FileSystem/api/PackArchive.hpp"
 #include "FileSystem/api/PathUtils.hpp"
 
 #include "Logger/api/Logger.hpp"
@@ -18,6 +21,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 
@@ -73,12 +77,41 @@ namespace
             return std::nullopt;
         return root;
     }
+
+    // Opens the Game.hpak beside the executable and makes it the package everything is read from. False,
+    // logged, when one is there but cannot be used; true when there is none.
+    bool UsePackageArchive(const GameArguments& arguments)
+    {
+        const std::filesystem::path path = FS::GetExecutableDirectory() / FS::PACKAGE_ARCHIVE_NAME;
+        std::error_code             error;
+        if (!std::filesystem::exists(path, error))
+        {
+            return true;
+        }
+        if (arguments.Project)
+        {
+            LOGERROR("Game: --project cannot be used beside ", FS::PACKAGE_ARCHIVE_NAME, ", which holds this game's "
+                     "content. Move the executable away from it to play another project.");
+            return false;
+        }
+        std::shared_ptr<const FS::PackArchive> archive = FS::PackArchive::Open(path);
+        if (!archive)
+        {
+            LOGERROR("Game: ", FS::PACKAGE_ARCHIVE_NAME, " is damaged or not a package archive (see above). "
+                     "Reinstall the game; loose files are never used in its place.");
+            return false;
+        }
+        FS::SetPackageArchive(std::move(archive));
+        return true;
+    }
 }
 
 int main(int argc, char* argv[])
 {
     const GameArguments arguments = ParseArguments(argc, argv);
     if (!arguments.Valid)
+        return EXIT_FAILURE;
+    if (!UsePackageArchive(arguments))
         return EXIT_FAILURE;
 
     if (arguments.Project)
@@ -104,6 +137,7 @@ int main(int argc, char* argv[])
         runtime.Run();
         runtime.Shutdown();
     }
+    FS::SetPackageArchive(nullptr); // the runtime and its readers are gone; release the mapping here, not at exit
 
     // Counted after teardown, so errors such as leaked Vulkan objects are included.
     const uint32_t errors = Renderer::GetValidationErrorCount();
