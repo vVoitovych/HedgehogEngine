@@ -29,7 +29,8 @@ the game links here**) + `LICENCE_FILES`, then cook, then `FindForbiddenPackageF
 exe, `.pdb`/`.ilk`/`.lib`, `DialogueWindows.dll`, anything named imgui, or a GLSL source fails the package.
 `AllScenes` cooks every scene in `Assets/Scenes`.
 
-`PackageDesc::Pack` (off by default) puts content into `<out>/Game.hpak`. Content is cooked incrementally into
+`PackageDesc::Pack` (the default; `Cooker --no-pack` and `PackageGame.bat --no-pack` turn it off, Build Game keeps it)
+puts content into `<out>/Game.hpak`. Content is cooked incrementally into
 `PackageStagingDir(out)` (`<out>.cook`, beside the package; it belongs to the Cooker and stays when packaging goes
 back to loose). The archive is rewritten unless `archive.stamp` there says it was last written from the staging
 folder as it is now (the staging manifest's hash and the archive's size), so an interrupted pack or a replaced archive

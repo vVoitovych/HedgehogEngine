@@ -51,8 +51,9 @@ namespace Cooker
         bool                     AllScenes = false; // every scene of Assets/Scenes too (ListProjectScenes)
         bool                     CompressTextures = true; // a DDS sibling for every material and terrain map
         // Content goes into OutDir/Game.hpak, not loose: it is cooked incrementally into
-        // PackageStagingDir(OutDir) (holding its own manifest), then packed. Runtime files and licences stay loose.
-        bool                     Pack = false;
+        // PackageStagingDir(OutDir) (holding its own manifest), then packed. Runtime files and
+        // licences stay loose.
+        bool                     Pack = true; // false: content ships loose (--no-pack), for debugging a package
     };
 
     struct PackageResult

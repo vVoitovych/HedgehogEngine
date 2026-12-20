@@ -106,6 +106,7 @@ Scene:
         {
             Cooker::PackageDesc desc{ Project.Path(), Project.Path(), Out.Path(), Binaries.Path(), {}, {} };
             desc.CompressTextures = compress;
+            desc.Pack             = false; // loose, so the siblings can be read as files
             return desc;
         }
 
