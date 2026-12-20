@@ -6,11 +6,13 @@
 #include "Logger/api/Logger.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cstdint>
 #include <exception>
 #include <fstream>
 #include <limits>
+#include <span>
 #include <system_error>
 
 namespace FS
@@ -38,7 +40,7 @@ namespace FS
             std::filesystem::path Source;
         };
 
-        bool WriteBytes(std::ofstream& out, const std::vector<std::byte>& bytes)
+        bool WriteBytes(std::ofstream& out, std::span<const std::byte> bytes)
         {
             out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
             return static_cast<bool>(out);
@@ -57,6 +59,8 @@ namespace FS
 
             PackKey                Key{};
             std::vector<std::byte> Tags;
+            bool                   Digest = false; // signed: a SHA-256 of each sealed chunk too
+            std::vector<std::byte> Digests;
         };
 
         // Appends source to out, its chunks sealed from firstChunk on when sealing is given; its byte count
@@ -99,6 +103,16 @@ namespace FS
                     }
                     out.write(reinterpret_cast<const char*>(sealed->data()), count);
                     sealing->Tags.insert(sealing->Tags.end(), sealed->end() - PACK_TAG_SIZE, sealed->end());
+                    if (sealing->Digest)
+                    {
+                        const std::optional<Crypto::Sha256Digest> digest =
+                            Crypto::Sha256(std::span(sealed->data(), static_cast<size_t>(count)));
+                        if (!digest)
+                        {
+                            return false;
+                        }
+                        sealing->Digests.insert(sealing->Digests.end(), digest->begin(), digest->end());
+                    }
                 }
                 else
                 {
@@ -118,7 +132,8 @@ namespace FS
     namespace
     {
         bool WriteArchive(const std::vector<std::pair<std::string, std::filesystem::path>>& files,
-                          const std::filesystem::path& target, const PackKey* key, const std::string& label)
+                          const std::filesystem::path& target, const PackKey* key, const PackSigningKey* signing,
+                          const PackPublicKey* verification, const std::string& label)
         {
             if (files.size() > UINT32_MAX)
             {
@@ -169,11 +184,24 @@ namespace FS
                 }
             }
 
+            // Keys that do not belong together, or a malformed signing key, are refused before anything is
+            // sealed: such an archive would be one the game refuses.
+            if (signing)
+            {
+                const std::array<std::byte, 1>              probe{};
+                const std::optional<Crypto::EcdsaSignature> signature = Crypto::EcdsaSign(*signing, probe);
+                if (!signature || !Crypto::EcdsaVerify(*verification, probe, *signature))
+                {
+                    LOGERROR("[Pack] ", label, ": the signing key is malformed or does not match the public key.");
+                    return false;
+                }
+            }
+
             PackFormat::Header header;
             std::optional<Sealing> sealing;
             if (key)
             {
-                header.Flags = PACK_FLAG_ENCRYPTED;
+                header.Flags = signing ? PACK_FLAG_ENCRYPTED | PACK_FLAG_SIGNED : PACK_FLAG_ENCRYPTED;
                 std::optional<PackKey> archiveKey;
                 if (Crypto::RandomBytes(header.Id))
                 {
@@ -185,7 +213,8 @@ namespace FS
                     return false;
                 }
                 sealing.emplace();
-                sealing->Key = *archiveKey;
+                sealing->Key    = *archiveKey;
+                sealing->Digest = signing != nullptr;
                 Crypto::Wipe(*archiveKey);
             }
 
@@ -222,7 +251,9 @@ namespace FS
 
                 const std::span<const std::byte> tags = sealing ? std::span<const std::byte>(sealing->Tags)
                                                                 : std::span<const std::byte>();
-                std::vector<std::byte>           table = PackFormat::WriteTable(entries, tags);
+                const std::span<const std::byte> digests = sealing ? std::span<const std::byte>(sealing->Digests)
+                                                                   : std::span<const std::byte>();
+                std::vector<std::byte>           table = PackFormat::WriteTable(entries, tags, digests);
                 header.TableOffset                    = offset;
                 header.TableSize                      = table.size() + (sealing ? PACK_TAG_SIZE : 0);
                 const std::vector<std::byte> headerBytes = PackFormat::WriteHeader(header);
@@ -235,6 +266,15 @@ namespace FS
                     table   = sealed ? std::move(*sealed) : std::vector<std::byte>();
                 }
                 written = written && WriteBytes(out, table);
+                if (signing && written)
+                {
+                    // The header and the sealed table, as Open checks them; the table holds every chunk's tag and
+                    // digest. The keys were checked above, so a failure here is the system's, reported below.
+                    std::vector<std::byte> signedBytes = headerBytes;
+                    signedBytes.insert(signedBytes.end(), table.begin(), table.end());
+                    const std::optional<Crypto::EcdsaSignature> signature = Crypto::EcdsaSign(*signing, signedBytes);
+                    written = signature.has_value() && WriteBytes(out, *signature);
+                }
                 out.seekp(0);
                 written = written && WriteBytes(out, headerBytes);
                 out.close();
@@ -262,20 +302,26 @@ namespace FS
 
     bool PackWriter::Write(const std::filesystem::path& target) const
     {
-        return WriteWith(target, nullptr);
+        return WriteWith(target, nullptr, nullptr, nullptr);
     }
 
     bool PackWriter::Write(const std::filesystem::path& target, const PackKey& key) const
     {
-        return WriteWith(target, &key);
+        return WriteWith(target, &key, nullptr, nullptr);
     }
 
-    bool PackWriter::WriteWith(const std::filesystem::path& target, const PackKey* key) const
+    bool PackWriter::Write(const std::filesystem::path& target, const PackSecrets& secrets) const
+    {
+        return WriteWith(target, &secrets.Keys.Encryption, &secrets.Signing, &secrets.Keys.Verification);
+    }
+
+    bool PackWriter::WriteWith(const std::filesystem::path& target, const PackKey* key, const PackSigningKey* signing,
+                               const PackPublicKey* verification) const
     {
         const std::string label = Describe(target);
         try
         {
-            return WriteArchive(m_Files, target, key, label);
+            return WriteArchive(m_Files, target, key, signing, verification, label);
         }
         catch (const std::exception& exception)
         {
