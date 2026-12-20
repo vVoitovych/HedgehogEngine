@@ -71,6 +71,7 @@ group "Test"
    include "HedgehogNavigation/tests/Build-NavigationTest.lua"
    include "Logger/tests/Build-LoggerTest.lua"
    include "Profiler/tests/Build-ProfilerTest.lua"
+   include "Game/tests/Build-GameTest.lua"
 
 group ""
 
@@ -114,4 +115,4 @@ include "HedgehogInput/Build-HedgehogInput.lua"
 
 include "HedgehogAudio/Build-HedgehogAudio.lua"
 include "HedgehogPhysics/Build-HedgehogPhysics.lua"
-include "HedgehogNavigation/Build-HedgehogNavigation.lua"
+include "HedgehogNavigation/Build-HedgehogNavigation.lua"

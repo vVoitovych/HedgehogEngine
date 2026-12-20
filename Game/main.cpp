@@ -3,12 +3,16 @@
 //   Game.exe [--frames N] [--project <folder or Project.yaml>]
 //
 // A Game.hpak beside the executable is the whole game: engine and project content come from it
-// alone, a present but unreadable archive ends the game, and --project is refused beside it.
-// Without one, the project is the nearest Project.yaml above the executable (the repository in a
+// alone, a present but unreadable archive ends the game, and --project is refused beside it. A
+// packaged Game.exe carries its game's keys (EmbeddedKeys.hpp): then only the Game.hpak signed for
+// it is played, and a missing, plain or foreign one ends the game.
+// Without an archive, the project is the nearest Project.yaml above the executable (the repository in a
 // dev tree, the game's own folder once packaged), or the one --project names. Its window opens as the
 // project describes, and its startup scene plays until the window closes or N frames have run.
 // Exits nonzero when the game cannot start or, in a build with Vulkan validation, on any
 // validation error.
+
+#include "EmbeddedKeys.hpp"
 
 #include "HedgehogRuntime/api/GameRuntime.hpp"
 #include "HedgehogRenderer/Renderer.hpp"
@@ -78,40 +82,6 @@ namespace
         return root;
     }
 
-    // Opens the Game.hpak beside the executable and makes it the package everything is read from. False,
-    // logged, when one is there but cannot be used; true when there is none.
-    bool UsePackageArchive(const GameArguments& arguments)
-    {
-        const std::filesystem::path path = FS::GetExecutableDirectory() / FS::PACKAGE_ARCHIVE_NAME;
-        std::error_code             error;
-        const bool                  present = std::filesystem::exists(path, error);
-        if (error)
-        {
-            // Not knowing is not "none": falling back to loose files is what a damaged install must never do.
-            LOGERROR("Game: cannot tell whether ", FS::PACKAGE_ARCHIVE_NAME, " is beside the executable: ",
-                     error.message());
-            return false;
-        }
-        if (!present)
-        {
-            return true;
-        }
-        if (arguments.Project)
-        {
-            LOGERROR("Game: --project cannot be used beside ", FS::PACKAGE_ARCHIVE_NAME, ", which holds this game's "
-                     "content. Move the executable away from it to play another project.");
-            return false;
-        }
-        std::shared_ptr<const FS::PackArchive> archive = FS::PackArchive::Open(path);
-        if (!archive)
-        {
-            LOGERROR("Game: ", FS::PACKAGE_ARCHIVE_NAME, " is damaged or not a package archive (see above). "
-                     "Reinstall the game; loose files are never used in its place.");
-            return false;
-        }
-        FS::SetPackageArchive(std::move(archive));
-        return true;
-    }
 }
 
 int main(int argc, char* argv[])
@@ -121,9 +91,16 @@ int main(int argc, char* argv[])
     {
         return EXIT_FAILURE;
     }
-    if (!UsePackageArchive(arguments))
+    // The content: the Game.hpak the embedded keys open, else a plain one beside the executable, else loose files.
+    Game::GameContent content =
+        Game::ChooseGameContent(FS::GetExecutableDirectory(), Game::ReadEmbeddedKeys(), arguments.Project.has_value());
+    if (!content.Ok)
     {
         return EXIT_FAILURE;
+    }
+    if (content.Archive)
+    {
+        FS::SetPackageArchive(std::move(content.Archive));
     }
 
     if (arguments.Project)
