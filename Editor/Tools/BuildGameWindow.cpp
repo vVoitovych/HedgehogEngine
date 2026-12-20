@@ -11,6 +11,7 @@
 #include "imgui.h"
 
 #include <array>
+#include <string>
 
 namespace Editor
 {
@@ -77,34 +78,48 @@ namespace Editor
 
         ImGui::Checkbox("Pack content into Game.hpak", &m_Pack);
         if (ImGui::IsItemHovered())
+        {
             ImGui::SetTooltip("The game's scenes, scripts, shaders and assets go into one file, Game.hpak,\n"
                               "beside Game.exe. Off: they ship as loose files, for debugging a package.");
+        }
         const std::filesystem::path staging =
             m_Output.empty() ? std::filesystem::path() : Cooker::PackageStagingDir(std::filesystem::path(m_Output));
         if (m_Pack && !staging.empty())
+        {
             ImGui::TextDisabled("Content is cooked first into %s, beside the output, and kept for the next build.",
                                 staging.string().c_str());
+        }
         const std::string problem = CheckBuildGame(m_Output, m_Pack, staging);
-        if (!problem.empty() && !m_Output.empty())
+        if (!problem.empty())
+        {
             ImGui::TextColored(NOTE_COLOR, "%s", problem.c_str());
+        }
 
         ImGui::BeginDisabled(!problem.empty());
         if (ImGui::Button("Build"))
+        {
             Build();
+        }
         ImGui::EndDisabled();
 
         if (m_Result)
         {
             ImGui::Separator();
             if (m_Result->Errors.empty())
+            {
                 ImGui::Text("Built %zu file(s) into %s: %zu copied, %zu texture(s) compressed, %zu unchanged, %zu removed.",
                             m_Result->Files, m_BuiltFolder.string().c_str(), m_Result->Copied, m_Result->TexturesCompressed,
                             m_Result->Unchanged, m_Result->Removed);
-            if (m_Result->Errors.empty() && m_BuiltPacked)
-                ImGui::Text("The content is in Game.hpak%s.",
-                            m_Result->ArchiveWritten ? ", written this time" : ", unchanged");
+                if (m_BuiltPacked)
+                {
+                    ImGui::Text("The content is in %s%s.", FS::PACKAGE_ARCHIVE_NAME,
+                                m_Result->ArchiveWritten ? ", written this time" : ", unchanged");
+                }
+            }
             else
+            {
                 ImGui::TextColored(ERROR_COLOR, "The build failed; nothing was packaged:");
+            }
             for (const std::string& error : m_Result->Errors)
                 ImGui::TextColored(ERROR_COLOR, "%s", error.c_str());
             for (const std::string& warning : m_Result->Warnings)
@@ -143,13 +158,19 @@ namespace Editor
         for (const std::string& error : m_Result->Errors)
             LOGERROR("[Build] ", error);
         if (m_Result->Errors.empty())
+        {
             LOGINFO("[Build] Built ", m_Result->Files, " file(s): ", m_Result->Copied, " copied, ",
                     m_Result->TexturesCompressed, " texture(s) compressed, ", m_Result->Unchanged, " unchanged, ",
                     m_Result->Removed, " removed.");
-        if (m_Result->Errors.empty() && m_BuiltPacked)
-            LOGINFO(m_Result->ArchiveWritten ? "[Build] The content is in Game.hpak, written this time."
-                                             : "[Build] The content is in Game.hpak, unchanged.");
+            if (m_BuiltPacked)
+            {
+                LOGINFO(std::string("[Build] The content is in ") + FS::PACKAGE_ARCHIVE_NAME +
+                        (m_Result->ArchiveWritten ? ", written this time." : ", unchanged."));
+            }
+        }
         else
+        {
             LOGERROR("[Build] The build failed; ", m_Result->Errors.size(), " error(s).");
+        }
     }
 }

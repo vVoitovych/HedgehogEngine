@@ -10,8 +10,8 @@ namespace Editor
         }
         if (pack && staging.empty())
         {
-            return "A packed game cannot be built into a drive root: its content is cooked in a folder beside the "
-                   "output. Choose a folder, or build a loose game.";
+            return "A packed game needs a folder beside the output to cook its content in, and this output has none "
+                   "(a drive root?). Choose a folder, or build a loose game.";
         }
         return {};
     }
