@@ -33,7 +33,9 @@ cd Scripts && SetupWindows.bat           generate HedgehogEngine.sln (VS 2022) a
 Scripts\SetupWindows2026.bat             the same for VS 2026 (vs2022 action with --msvc-toolset=v145); any folder
 Scripts\Build.bat [Debug|Release]        build the solution (default Debug); MSBuild found via vswhere
 Scripts\RunTests.bat [Debug|Release]     module-boundary check + its self-test, build, every test exe; nonzero on failure
-Scripts\PackageGame.bat [project]        Release build, Cooker --package --all-scenes into Build\<name>\, runs it 120 frames
+Scripts\PackageGame.bat [project] [--no-pack]
+                                         Release build, Cooker --package --all-scenes into Build\<name>\ (content
+                                         in Game.hpak; --no-pack: loose); runs it 120 frames and checks the archive
 ```
 
 Editor modes (all take `--project <folder or Project.yaml>`; a scene argument may come anywhere after its flag):
@@ -45,7 +47,7 @@ Editor.exe --game-mode [frames] [scene.yaml] renderer as a game runs it, no ImGu
 Editor.exe --benchmark [frames] [scene.yaml] Release only: Play, 120 warm-up + 600 measured frames, per-pass CPU/GPU ms
 Editor.exe --no-imgui-viewports              keep ImGui windows inside the main window
 Game.exe [--frames N] [--project <folder>]   plays the project's startup scene
-Cooker.exe --project <p> --out <o> [--scene assets://...]... [--package] [--all-scenes] [--no-compress-textures]
+Cooker.exe --project <p> --out <o> [--scene assets://...]... [--package [--no-pack]] [--all-scenes] [--no-compress-textures]
            [--binaries <dir>] [--engine <dir>] [--glslc <exe>]
 ```
 

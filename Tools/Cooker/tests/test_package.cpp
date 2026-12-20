@@ -36,11 +36,13 @@ namespace
                 Binaries.WriteFile(other, "not shipped");
         }
 
-        // Its images are placeholder text, so nothing is compressed (test_package_textures.cpp is).
+        // Its images are placeholder text, so nothing is compressed (test_package_textures.cpp is). Loose,
+        // so a test can read the package file by file; Packed() asks for the archive, the default.
         Cooker::PackageDesc Desc() const
         {
             Cooker::PackageDesc desc{ Project.Path(), Project.Path(), Out.Path(), Binaries.Path(), {}, {} };
             desc.CompressTextures = false;
+            desc.Pack             = false;
             return desc;
         }
     };
@@ -367,4 +369,17 @@ TEST_CASE("Package - a loose package fails while the old Game.hpak is open, nami
     }
     REQUIRE(Cooker::PackageGame(fixture.Desc()).Errors.empty());
     CHECK(fixture.PackagedFiles() == ExpectedPackage());
+}
+
+TEST_CASE("Package - packing is the default")
+{
+    PackageFixture       fixture;
+    const StagingCleanup staging{ Cooker::PackageStagingDir(fixture.Out.Path()) };
+    CHECK(Cooker::PackageDesc{}.Pack);
+
+    Cooker::PackageDesc desc{ fixture.Project.Path(), fixture.Project.Path(), fixture.Out.Path(),
+                              fixture.Binaries.Path(), {}, {} };
+    desc.CompressTextures = false;
+    REQUIRE(Cooker::PackageGame(desc).Errors.empty());
+    CHECK(fixture.PackagedFiles() == ExpectedPackedPackage());
 }

@@ -2,7 +2,8 @@
 // makes that folder a playable game.
 //
 //   Cooker.exe --project <folder> --out <folder> [--scene <assets://...yaml>]... [--glslc <glslc.exe>]
-//              [--binaries <folder>] [--engine <folder>] [--package] [--all-scenes] [--no-compress-textures]
+//              [--binaries <folder>] [--engine <folder>] [--package [--no-pack]] [--all-scenes]
+//              [--no-compress-textures]
 //
 // Every material and terrain map is encoded beside its image as a compressed DDS (BC7, BC5) unless
 // --no-compress-textures is given.
@@ -11,6 +12,9 @@
 //
 // --package (CookerCore's PackageGame) adds Game.exe and the runtime DLLs from --binaries and the
 // engine's licences to the cook, and refuses a folder holding editor, test or debug files.
+// The content goes into Game.hpak beside Game.exe (cooked first into <out>.cook, beside the package);
+// --no-pack ships it as loose files instead, for debugging a package. Switching either way removes
+// what the other left.
 //
 // The project is the folder holding Project.yaml, anywhere on disk; the engine (its render graphs
 // and shaders, and the shader sources compiled first) is --engine, by default the engine this
@@ -44,6 +48,7 @@ namespace
         std::optional<std::filesystem::path> Engine;
         std::vector<std::string>             Scenes;
         bool                                 Package   = false;
+        bool                                 Pack      = true;
         bool                                 AllScenes = false;
         bool                                 CompressTextures = true;
         bool                                 Valid   = true;
@@ -69,6 +74,8 @@ namespace
                 arguments.Engine = argv[++i];
             else if (std::strcmp(argv[i], "--package") == 0)
                 arguments.Package = true;
+            else if (std::strcmp(argv[i], "--no-pack") == 0)
+                arguments.Pack = false;
             else if (std::strcmp(argv[i], "--all-scenes") == 0)
                 arguments.AllScenes = true;
             else if (std::strcmp(argv[i], "--no-compress-textures") == 0)
@@ -81,7 +88,12 @@ namespace
         }
         if (arguments.Valid && (!arguments.Project || !arguments.Out))
         {
-            LOGERROR("Cooker: usage: Cooker.exe --project <folder> --out <folder> [--scene <assets://...>]... [--glslc <exe>] [--binaries <folder>] [--engine <folder>] [--package] [--all-scenes] [--no-compress-textures]");
+            LOGERROR("Cooker: usage: Cooker.exe --project <folder> --out <folder> [--scene <assets://...>]... [--glslc <exe>] [--binaries <folder>] [--engine <folder>] [--package] [--no-pack] [--all-scenes] [--no-compress-textures]");
+            arguments.Valid = false;
+        }
+        if (arguments.Valid && !arguments.Pack && !arguments.Package)
+        {
+            LOGERROR("Cooker: --no-pack only applies to --package.");
             arguments.Valid = false;
         }
         return arguments;
@@ -109,6 +121,9 @@ namespace
         LOGINFO("Cooker: packaged ", result.Files, " file(s) in ", desc.OutDir.string(), ": ", result.Copied, " copied, ",
                 result.TexturesCompressed, " texture(s) compressed, ", result.Unchanged, " unchanged, ", result.Removed,
                 " removed.");
+        if (desc.Pack)
+            LOGINFO("Cooker: the content is in ", FS::PACKAGE_ARCHIVE_NAME,
+                    result.ArchiveWritten ? ", written this time." : ", unchanged.");
         return EXIT_SUCCESS;
     }
 }
@@ -130,7 +145,7 @@ int main(int argc, char* argv[])
         arguments.Binaries ? std::filesystem::absolute(*arguments.Binaries) : std::filesystem::absolute(argv[0]).parent_path();
     if (arguments.Package)
         return Package({ project, engine, out, binaries, arguments.Scenes, arguments.Glslc.value_or(std::filesystem::path()),
-                         arguments.AllScenes, arguments.CompressTextures });
+                         arguments.AllScenes, arguments.CompressTextures, arguments.Pack });
 
     std::vector<std::string> scenes = arguments.Scenes;
     if (arguments.AllScenes)
