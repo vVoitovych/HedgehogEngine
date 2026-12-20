@@ -1054,7 +1054,9 @@ TEST_CASE("PackKeysBlob - keys round-trip; a blob of another size, magic or vers
 
 TEST_CASE("PackKeysBlob - wipes its bytes when destroyed")
 {
-    // Destroyed in place in storage the test owns, so the bytes can be read after.
+    // Destroyed in place in storage the test owns, so the bytes can be read after. Formally, reading
+    // them is past the object's lifetime; it holds because the destructor is out of line in
+    // FileSystem.dll and wipes with SecureZeroMemory, so no store can be elided.
     alignas(FS::PackKeysBlob) std::array<std::byte, sizeof(FS::PackKeysBlob)> storage{};
     auto* blob = new (storage.data()) FS::PackKeysBlob(FS::SerializePackKeys(TestSecrets().Keys));
     REQUIRE(std::any_of(blob->Bytes.begin(), blob->Bytes.end(), [](std::byte b) { return b != std::byte{ 0 }; }));

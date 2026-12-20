@@ -198,7 +198,7 @@ namespace FS
         static_assert(BLOB_VERIFICATION_OFFSET + PACK_PUBLIC_KEY_SIZE == PACK_KEYS_BLOB_SIZE);
     }
 
-    PackKeysBlob SerializePackKeys(const PackKeys& keys)
+    PackKeysBlob SerializePackKeys(const PackKeys& keys) noexcept
     {
         PackKeysBlob blob;
         std::copy(PACK_KEYS_BLOB_MAGIC.begin(), PACK_KEYS_BLOB_MAGIC.end(), blob.Bytes.begin());
@@ -213,21 +213,28 @@ namespace FS
 
     std::optional<PackKeys> ParsePackKeys(std::span<const std::byte> blob)
     {
-        if (blob.size() != PACK_KEYS_BLOB_SIZE ||
-            !std::equal(PACK_KEYS_BLOB_MAGIC.begin(), PACK_KEYS_BLOB_MAGIC.end(), blob.begin()))
+        try // the log can throw bad_alloc, which must not leave the DLL
         {
-            LOGERROR("[Pack] The keys are not a key blob (" + std::to_string(blob.size()) + " bytes).");
-            return std::nullopt;
+            if (blob.size() != PACK_KEYS_BLOB_SIZE ||
+                !std::equal(PACK_KEYS_BLOB_MAGIC.begin(), PACK_KEYS_BLOB_MAGIC.end(), blob.begin()))
+            {
+                LOGERROR("[Pack] The keys are not a key blob (" + std::to_string(blob.size()) + " bytes).");
+                return std::nullopt;
+            }
+            uint32_t version = 0;
+            for (size_t i = 0; i < 4; ++i)
+            {
+                version |= static_cast<uint32_t>(blob[BLOB_VERSION_OFFSET + i]) << (8 * i);
+            }
+            if (version != PACK_KEYS_BLOB_VERSION)
+            {
+                LOGERROR("[Pack] The keys are a version " + std::to_string(version) + " blob, not version " +
+                         std::to_string(PACK_KEYS_BLOB_VERSION) + ".");
+                return std::nullopt;
+            }
         }
-        uint32_t version = 0;
-        for (size_t i = 0; i < 4; ++i)
+        catch (const std::exception&)
         {
-            version |= static_cast<uint32_t>(blob[BLOB_VERSION_OFFSET + i]) << (8 * i);
-        }
-        if (version != PACK_KEYS_BLOB_VERSION)
-        {
-            LOGERROR("[Pack] The keys are a version " + std::to_string(version) + " blob, not version " +
-                     std::to_string(PACK_KEYS_BLOB_VERSION) + ".");
             return std::nullopt;
         }
         PackKeys keys;
