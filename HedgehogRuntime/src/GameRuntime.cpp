@@ -168,16 +168,10 @@ namespace Runtime
         // Before the scene loads, as the Editor does; the engine's ECS owns it.
         const auto scripts = HedgehogScripting::RegisterScriptSystem(engineContext, fileSystem);
         // VS Code's way into the scripts, when the settings enable it: while a script is stopped
-        // the window keeps handling events and its title says it is paused. Never in a packed game: its
-        // content is shipped sealed, and a debug server would hand anyone on the machine every script.
-        HedgehogSettings::LuaDebuggerSettings debugger = settings.GetLuaDebuggerSettings();
-        if (debugger.Enabled && FS::GetPackageArchive())
-        {
-            LOGWARNING("[Runtime] lua_debugger is enabled in the settings, but this game is packed: "
-                       "no debugger is started.");
-            debugger.Enabled = false;
-        }
-        m_ScriptDebugger = HedgehogScripting::StartScriptDebugger(engineContext, *scripts, fileSystem, debugger);
+        // the window keeps handling events and its title says it is paused. Never in a packed game
+        // (StartScriptDebugger refuses while a package archive is set).
+        m_ScriptDebugger = HedgehogScripting::StartScriptDebugger(engineContext, *scripts, fileSystem,
+                                                                  settings.GetLuaDebuggerSettings());
         if (m_ScriptDebugger)
         {
             HW::Window& gameWindow = m_Engine->GetWindowContext().GetWindow();

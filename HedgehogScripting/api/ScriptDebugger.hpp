@@ -72,8 +72,9 @@ namespace HedgehogScripting
         std::vector<std::string> m_Output;
     };
 
-    // The debugger when the settings enable it, started; nullptr when they do not or it cannot
-    // listen (logged), in which case nothing is created.
+    // The debugger when the settings enable it, started; nullptr when they do not, when a package
+    // archive is set (a packed game: one warning), or when it cannot listen (logged), in which case
+    // nothing is created.
     [[nodiscard]] std::unique_ptr<ScriptDebugger> StartScriptDebugger(HedgehogEngine::EngineContext&           context,
                                                                       ScriptSystem&                            scripts,
                                                                       const FS::FileSystemManager&             scriptFiles,

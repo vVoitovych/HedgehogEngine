@@ -29,8 +29,8 @@ files, and `--project` beside one is refused. Without one, the project is the ne
 package), else the dev tree's `Projects/FeatureTest`, or `--project` (set through `FS::SetProjectRootDirectory`, so
 engine files still come from the engine root). Exits nonzero if the game does not start or on any Vulkan validation
 error. Logs average FPS on shutdown.
-A packed game starts no Lua debugger even when `lua_debugger.enabled` is set (one warning says so); loose packages
-and the dev tree keep it.
+A packed game starts no Lua debugger even when `lua_debugger.enabled` is set (`StartScriptDebugger` refuses, with one
+warning); loose packages and the dev tree keep it.
 
 `--game-mode` passes a fixed 1/60 s `FixedFrameTime`, so its runs are reproducible.
 
