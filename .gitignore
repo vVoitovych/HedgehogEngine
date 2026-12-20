@@ -627,6 +627,7 @@ Binaries
 /HedgehogScripting/tests/ScriptingTest.vcxproj*
 /HedgehogRuntime/HedgehogRuntime.vcxproj*
 /Game/Game.vcxproj*
+/Game/tests/*.vcxproj*
 /Tools/Cooker/*.vcxproj*
 /Tools/Cooker/tests/*.vcxproj*
 /Tools/CookerCore/*.vcxproj*

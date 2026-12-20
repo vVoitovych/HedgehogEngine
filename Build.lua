@@ -71,6 +71,7 @@ group "Test"
    include "HedgehogNavigation/tests/Build-NavigationTest.lua"
    include "Logger/tests/Build-LoggerTest.lua"
    include "Profiler/tests/Build-ProfilerTest.lua"
+   include "Game/tests/Build-GameTest.lua"
 
 group ""
 

@@ -5,6 +5,7 @@ project "Game"
    cppdialect "C++20"
 
    files { "**.hpp", "**.cpp", "**.rc" }
+   removefiles { "tests/**" } -- GameTest's
 
    includedirs
    {

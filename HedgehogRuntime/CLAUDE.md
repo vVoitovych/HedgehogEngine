@@ -29,10 +29,18 @@ files, and `--project` beside one is refused. Without one, the project is the ne
 package), else the dev tree's `Projects/FeatureTest`, or `--project` (set through `FS::SetProjectRootDirectory`, so
 engine files still come from the engine root). Exits nonzero if the game does not start or on any Vulkan validation
 error. Logs average FPS on shutdown.
+A packaged `Game.exe` carries its game's `FS::PackKeys` as a language-neutral `RCDATA` resource
+(`Game/EmbeddedKeys.hpp`, written by packaging). With keys, `Game.hpak` opens only with
+`PackArchive::Open(path, PackKeys)` (signed for this game; never the encryption-only or plain overloads, which would
+take an archive re-sealed without its signature), and a missing, plain, encrypted-only, foreign or changed archive,
+malformed keys, or `--project` exit nonzero. Without keys (the exe the engine builds) the rules above apply: a plain
+archive or loose files. `ChooseGameContent` (`Game/GameContent.hpp`) decides; GameTest (`Game/tests/`) tests it,
+and reads a key resource from its own exe (`test_keys.rc`).
 A packed game starts no Lua debugger even when `lua_debugger.enabled` is set (`StartScriptDebugger` refuses, with one
 warning); loose packages and the dev tree keep it.
 
 `--game-mode` passes a fixed 1/60 s `FixedFrameTime`, so its runs are reproducible.
 
 Tests: `FrameLimiter` is tested in HedgehogEngineTest (`test_frame_limiter.cpp`, which compiles the source
-directly); the rest is covered by `--game-mode` and `PackageGame.bat`'s 120-frame run.
+directly) and the content choice in GameTest; the rest is covered by `--game-mode` and `PackageGame.bat`'s 120-frame
+run.
