@@ -279,5 +279,5 @@ memory-mapped and safe from any thread. All values are little-endian.
 - A packed package (`Cooker::PackageGame` with `Pack`) is written with fresh `PackSecrets` every time; its
   `Game.exe` carries the `PackKeys` as the language-neutral RCDATA resource `HEDGEHOG_PACK_KEYS`
   (`FS::PACK_KEYS_RESOURCE_NAME`), 104 bytes: `HKEY`, u32 version 1, the encryption key, the public key
-  (`FS::SerializePackKeys`). The signing key is discarded. Code-sign `Game.exe` after packaging: adding the resource
-  changes it.
+  (`FS::SerializePackKeys`). The signing key is discarded. Code-sign `Game.exe` after packaging, and after every pack:
+  adding the resource changes it, and a signed `Game.exe` makes the next pack write both files again.

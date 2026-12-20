@@ -8,11 +8,18 @@
 #include "FileSystem/tests/test_helpers.hpp"
 
 #include <algorithm>
-#include <cstdlib>
 #include <filesystem>
 #include <memory>
 #include <string>
 #include <vector>
+
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <Windows.h>
 
 namespace CookTest
 {
@@ -118,9 +125,9 @@ Scene:
     // package's copy of it, which needs an image with resources.
     inline void WriteGameExecutable(const std::filesystem::path& binaries)
     {
-        char* self = nullptr; // the narrow name: the test starts in main, so _wpgmptr is not set
-        REQUIRE(_get_pgmptr(&self) == 0);
-        REQUIRE(self != nullptr);
+        std::wstring self(32768, L'\0'); // the longest path Windows has
+        self.resize(GetModuleFileNameW(nullptr, self.data(), static_cast<DWORD>(self.size())));
+        REQUIRE_FALSE(self.empty());
         std::filesystem::copy_file(self, binaries / "Game.exe", std::filesystem::copy_options::overwrite_existing);
     }
 

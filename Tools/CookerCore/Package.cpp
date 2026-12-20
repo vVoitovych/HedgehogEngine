@@ -105,16 +105,19 @@ namespace Cooker
     namespace
     {
         // Beside the staging manifest: what Game.hpak and the package's Game.exe were last made from and
-        // what they were (the staging manifest's hash, the archive's size, the binaries' Game.exe hash and
-        // the package's Game.exe hash), so an interrupted pack, a replaced file or a rebuilt Game.exe
-        // makes both again. No key is in it.
+        // what they were (the hashes of the staging manifest, the archive, the binaries' Game.exe and the
+        // package's Game.exe), so an interrupted pack, a replaced file or a rebuilt Game.exe makes both
+        // again. No key is in it.
         constexpr const char* ARCHIVE_STAMP_FILE_NAME = "archive.stamp";
         constexpr const char* LOGS_FOLDER_NAME        = "logs"; // where Game.exe keeps a crashed run's log
         constexpr const char* GAME_EXE_NAME           = "Game.exe";
-        // A packed run writes the archive and the keyed Game.exe beside their places as <name>.new,
-        // then swaps both in, keeping the previous ones as <name>.old until both are in place.
-        constexpr const char* NEW_SUFFIX = ".new";
-        constexpr const char* OLD_SUFFIX = ".old";
+        // A packed run writes the archive and the keyed Game.exe beside their places as <name>.new, then
+        // swaps both in, keeping the previous ones as <name>.old until both are in place. The staging
+        // folder's SWAP_PENDING_FILE_NAME marks a swap under way, so the run after an interrupted one puts
+        // the previous pair back whole, never half of each.
+        constexpr const char* NEW_SUFFIX             = ".new";
+        constexpr const char* OLD_SUFFIX             = ".old";
+        constexpr const char* SWAP_PENDING_FILE_NAME = "swap.pending";
 
         bool IsRootFile(const CookFile& file)
         {
@@ -157,19 +160,20 @@ namespace Cooker
 
         // The stamp outDir's archive and Game.exe would have if they were made from staging and
         // sourceExe as they are now; nullopt when any of the four cannot be read.
-        std::optional<std::string> CurrentStamp(const std::filesystem::path& staging, const std::filesystem::path& outDir,
+        std::optional<std::string> CurrentStamp(const std::filesystem::path& staging,
+                                                const std::filesystem::path& outDir,
                                                 const std::filesystem::path& sourceExe)
         {
+            // The archive's hash, not its size: archives of the same content under other keys are as big.
             const std::optional<std::string> manifest = HashFile(staging / MANIFEST_FILE_NAME);
+            const std::optional<std::string> archive  = HashFile(outDir / FS::PACKAGE_ARCHIVE_NAME);
             const std::optional<std::string> source   = HashFile(sourceExe);
             const std::optional<std::string> packaged = HashFile(outDir / GAME_EXE_NAME);
-            std::error_code                  error;
-            const uintmax_t size = std::filesystem::file_size(outDir / FS::PACKAGE_ARCHIVE_NAME, error);
-            if (!manifest || !source || !packaged || error)
+            if (!manifest || !archive || !source || !packaged)
             {
                 return std::nullopt;
             }
-            return *manifest + " " + std::to_string(size) + " " + *source + " " + *packaged;
+            return *manifest + " " + *archive + " " + *source + " " + *packaged;
         }
 
         std::filesystem::path WithSuffix(const std::filesystem::path& path, const char* suffix)
@@ -185,85 +189,119 @@ namespace Cooker
             return { outDir / FS::PACKAGE_ARCHIVE_NAME, outDir / GAME_EXE_NAME };
         }
 
-        // What an interrupted run left: a .new file goes; an .old file is put back where its file is
-        // missing (the swap stopped between the two renames), else goes.
-        void RecoverSwap(const std::filesystem::path& outDir)
+        // Clears what a pack left beside the archive and Game.exe. Under a swap marker the swap stopped
+        // part-way, so the pair it replaced comes back whole: a file with an .old gets it back, and one
+        // swapped in where there was none (its .new is gone) is removed. Then, or without a marker, the
+        // .new files go, and without a marker the .old ones too (a finished swap that could not remove
+        // them: Windows renames a running Game.exe but does not delete it). False, with the reason in
+        // errors, when the previous pair cannot be put back.
+        bool RecoverSwap(const std::filesystem::path& outDir, const std::filesystem::path& staging,
+                         std::vector<std::string>& errors)
         {
+            const std::filesystem::path marker = staging / SWAP_PENDING_FILE_NAME;
+            std::error_code             error;
+            const bool                  pending = !staging.empty() && std::filesystem::exists(marker, error);
+            bool                        restored = true;
             for (const std::filesystem::path& file : SwappedFiles(outDir))
             {
-                std::error_code error;
-                std::filesystem::remove(WithSuffix(file, NEW_SUFFIX), error);
-                const std::filesystem::path old = WithSuffix(file, OLD_SUFFIX);
-                if (std::filesystem::exists(old, error))
+                const std::filesystem::path newer = WithSuffix(file, NEW_SUFFIX);
+                const std::filesystem::path old   = WithSuffix(file, OLD_SUFFIX);
+                std::error_code             step;
+                if (pending)
                 {
-                    if (std::filesystem::exists(file, error))
+                    if (std::filesystem::exists(old, step))
                     {
-                        std::filesystem::remove(old, error);
+                        std::filesystem::remove(file, step);
+                        if (!step)
+                        {
+                            std::filesystem::rename(old, file, step);
+                        }
                     }
-                    else
+                    else if (!step && !std::filesystem::exists(newer, step) && !step)
                     {
-                        std::filesystem::rename(old, file, error);
+                        std::filesystem::remove(file, step);
                     }
+                    if (step)
+                    {
+                        errors.push_back(ToText(file) + " cannot be put back as it was before the swap: " +
+                                         step.message() + ".");
+                        restored = false;
+                        continue;
+                    }
+                }
+                std::filesystem::remove(newer, step);
+                if (!pending)
+                {
+                    std::filesystem::remove(old, step);
                 }
             }
-        }
-
-        // Puts each <file>.new in place of <file>, keeping a previous one as <file>.old until all are in;
-        // on a failure, puts the previous ones back and returns false with the reason in errors.
-        bool SwapIn(const std::filesystem::path& outDir, std::vector<std::string>& errors)
-        {
-            const std::array<std::filesystem::path, 2> files = SwappedFiles(outDir);
-            size_t                                     moved = 0; // files whose .new is in place
-            std::array<bool, 2>                        kept{};    // files whose previous one is .old
-            std::error_code                            error;
-            for (; moved < files.size(); ++moved)
+            if (pending && restored)
             {
-                const std::filesystem::path& file = files[moved];
-                if (std::filesystem::exists(file, error))
-                {
-                    std::filesystem::rename(file, WithSuffix(file, OLD_SUFFIX), error);
-                    if (error)
-                    {
-                        break;
-                    }
-                    kept[moved] = true;
-                }
-                std::filesystem::rename(WithSuffix(file, NEW_SUFFIX), file, error);
+                std::filesystem::remove(marker, error);
                 if (error)
                 {
-                    break;
+                    errors.push_back(ToText(marker) + " cannot be removed: " + error.message() + ".");
+                    return false;
                 }
             }
-            if (moved == files.size())
-            {
-                for (const std::filesystem::path& file : files)
-                {
-                    std::filesystem::remove(WithSuffix(file, OLD_SUFFIX), error);
-                }
-                return true;
-            }
+            return restored;
+        }
 
-            errors.push_back(ToText(files[moved]) + " cannot be replaced (is the game running?): " + error.message() +
-                             ". The previous package is kept.");
-            for (size_t i = 0; i <= moved && i < files.size(); ++i)
+        // Puts each <file>.new in place of <file>, the previous one kept as <file>.old, under the swap
+        // marker. On a failure, puts the previous pair back (RecoverSwap) and returns false with the
+        // reason in result's errors; an .old that cannot be removed afterwards is a warning.
+        bool SwapIn(const std::filesystem::path& outDir, const std::filesystem::path& staging, PackageResult& result)
+        {
+            const std::filesystem::path marker = staging / SWAP_PENDING_FILE_NAME;
             {
-                std::error_code undo;
-                if (i < moved)
+                std::ofstream out(marker, std::ios::binary);
+                out << "A pack is putting Game.hpak and Game.exe in place.\n";
+                if (!out)
                 {
-                    std::filesystem::remove(files[i], undo); // the new one, now in place
+                    result.Errors.push_back(ToText(marker) + " cannot be written.");
+                    return false;
                 }
-                if (kept[i])
-                {
-                    std::filesystem::rename(WithSuffix(files[i], OLD_SUFFIX), files[i], undo);
-                }
-                std::filesystem::remove(WithSuffix(files[i], NEW_SUFFIX), undo);
             }
-            for (size_t i = moved + 1; i < files.size(); ++i)
+            std::error_code error;
+            for (const std::filesystem::path& file : SwappedFiles(outDir))
             {
-                std::error_code undo;
-                std::filesystem::remove(WithSuffix(files[i], NEW_SUFFIX), undo);
+                const bool present = std::filesystem::exists(file, error);
+                if (!error && present)
+                {
+                    std::filesystem::rename(file, WithSuffix(file, OLD_SUFFIX), error);
+                }
+                if (!error)
+                {
+                    std::filesystem::rename(WithSuffix(file, NEW_SUFFIX), file, error);
+                }
+                if (error)
+                {
+                    result.Errors.push_back(ToText(file) + " cannot be replaced (is the game running?): " +
+                                            error.message() + ". The previous package is kept.");
+                    RecoverSwap(outDir, staging, result.Errors);
+                    return false;
+                }
             }
-            return false;
+            std::filesystem::remove(marker, error);
+            if (error)
+            {
+                // Left in place, the marker would have the next run undo this swap: undo it now instead.
+                result.Errors.push_back(ToText(marker) + " cannot be removed: " + error.message() +
+                                        ". The previous package is kept.");
+                RecoverSwap(outDir, staging, result.Errors);
+                return false;
+            }
+            for (const std::filesystem::path& file : SwappedFiles(outDir))
+            {
+                const std::filesystem::path old = WithSuffix(file, OLD_SUFFIX);
+                std::filesystem::remove(old, error);
+                if (error)
+                {
+                    result.Warnings.push_back(ToText(old) + " cannot be removed yet (" + error.message() +
+                                              "); the next package removes it.");
+                }
+            }
+            return true;
         }
 
         // The folders under root that hold something, deepest first (links are not followed).
@@ -345,6 +383,11 @@ namespace Cooker
         {
             std::vector<std::wstring> allowed = { std::filesystem::path(FS::PACKAGE_ARCHIVE_NAME).wstring(),
                                                   std::filesystem::path(MANIFEST_FILE_NAME).wstring() };
+            // A swap's .old files that could not be removed yet (SwapIn warns; the next package removes them).
+            for (const std::filesystem::path& file : SwappedFiles(outDir))
+            {
+                allowed.push_back(WithSuffix(file.filename(), OLD_SUFFIX).wstring());
+            }
             for (const char* name : GAME_RUNTIME_FILES)
             {
                 allowed.push_back(std::filesystem::path(name).wstring());
@@ -430,15 +473,24 @@ namespace Cooker
             // replaced, so a failure here leaves the package as it was.
             std::error_code error;
             std::filesystem::create_directories(outDir, error);
-            RecoverSwap(outDir);
+            if (!RecoverSwap(outDir, staging, result.Errors))
+            {
+                return;
+            }
             const std::optional<std::string> stamp   = ReadStamp(staging);
             const bool                       current = stamp && stamp == CurrentStamp(staging, outDir, sourceExe);
             if (!current)
             {
                 std::filesystem::remove(staging / ARCHIVE_STAMP_FILE_NAME, error);
+                if (error)
+                {
+                    result.Errors.push_back(ToText(staging / ARCHIVE_STAMP_FILE_NAME) + " cannot be removed: " +
+                                            error.message() + ".");
+                    return;
+                }
                 if (!WriteKeyedPair(content, staging, outDir, sourceExe, result.Errors))
                 {
-                    RecoverSwap(outDir);
+                    RecoverSwap(outDir, staging, result.Errors);
                     return;
                 }
             }
@@ -456,13 +508,13 @@ namespace Cooker
             }
             if (!result.Errors.empty())
             {
-                RecoverSwap(outDir);
+                RecoverSwap(outDir, staging, result.Errors);
                 return;
             }
 
             if (!current)
             {
-                result.ArchiveWritten = SwapIn(outDir, result.Errors);
+                result.ArchiveWritten = SwapIn(outDir, staging, result);
                 if (!result.ArchiveWritten)
                 {
                     return;
@@ -511,6 +563,11 @@ namespace Cooker
         }
         else
         {
+            // What an interrupted packed run left goes first, so it is not shipped loose.
+            if (!RecoverSwap(desc.OutDir, PackageStagingDir(desc.OutDir), result.Errors))
+            {
+                return result;
+            }
             AddCounts(result, CookPackage(plan, desc.OutDir));
             // An earlier packed package's archive would win over the loose files Game.exe now has. Only
             // once they are all there: a failed cook leaves a working packed package as it was.

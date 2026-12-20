@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <share.h>
 #include <string>
 #include <vector>
 
@@ -413,7 +414,7 @@ TEST_CASE("Package - an asset renamed only in case is packed with its new bytes 
 
 namespace
 {
-    // The bytes at the end of a TEST_CASE's package files, for comparing a package before and after.
+    // The package's Game.exe and Game.hpak, for comparing a package before and after a pack.
     std::string GameFiles(const PackageFixture& fixture)
     {
         return ReadBytes(fixture.Out.Path() / "Game.exe") + "|" +
@@ -429,10 +430,41 @@ namespace
     bool HasNoSwapLeftovers(const PackageFixture& fixture)
     {
         for (const char* name : { "Game.exe.new", "Game.exe.old", "Game.hpak.new", "Game.hpak.old" })
+        {
             if (std::filesystem::exists(fixture.Out.Path() / name))
+            {
                 return false;
-        return true;
+            }
+        }
+        return !std::filesystem::exists(Cooker::PackageStagingDir(fixture.Out.Path()) / "swap.pending");
     }
+
+    // Maps an executable as an image while it lives, as Windows does a running one: it can be renamed,
+    // not removed.
+    class MappedImage
+    {
+    public:
+        explicit MappedImage(const std::filesystem::path& path)
+            : m_Module(LoadLibraryExW(path.c_str(), nullptr, LOAD_LIBRARY_AS_IMAGE_RESOURCE))
+        {
+        }
+        ~MappedImage() { Release(); }
+        MappedImage(const MappedImage&)            = delete;
+        MappedImage& operator=(const MappedImage&) = delete;
+
+        bool IsMapped() const { return m_Module != nullptr; }
+        void Release()
+        {
+            if (m_Module != nullptr)
+            {
+                FreeLibrary(m_Module);
+                m_Module = nullptr;
+            }
+        }
+
+    private:
+        HMODULE m_Module = nullptr;
+    };
 }
 
 TEST_CASE("Package - packed, the keys are in the package's Game.exe only, and the binaries' is not modified")
@@ -466,14 +498,18 @@ TEST_CASE("Package - no key is in the staging folder, the manifests or any packa
 
     size_t checked = 0;
     for (const std::filesystem::path& root : { staging.Folder, fixture.Out.Path() })
+    {
         for (const auto& entry : std::filesystem::recursive_directory_iterator(root))
         {
             if (!entry.is_regular_file() || entry.path() == fixture.Out.Path() / "Game.exe")
+            {
                 continue;
+            }
             CAPTURE(entry.path().string());
             CHECK(ReadBytes(entry.path()).find(key) == std::string::npos);
             ++checked;
         }
+    }
     CHECK(checked > EXPECTED_PACKAGE.size()); // the staging cook, its stamp and the package's files
     CHECK(ReadBytes(fixture.Out.Path() / "Game.exe").find(key) != std::string::npos);
 }
@@ -485,16 +521,22 @@ TEST_CASE("Package - a changed byte in Game.hpak's table stops it opening; in it
     REQUIRE(Cooker::PackageGame(Packed(fixture.Desc())).Errors.empty());
     const std::filesystem::path path  = fixture.Out.Path() / FS::PACKAGE_ARCHIVE_NAME;
     const std::string           bytes = ReadBytes(path);
-    std::string                 first;
+    FS::PackEntry               first; // the entry whose data is first in the file
     {
         const auto archive = OpenPackedArchive(fixture.Out.Path());
         REQUIRE(archive != nullptr);
-        first = archive->List().front().Path;
+        const std::vector<FS::PackEntry> entries = archive->List();
+        REQUIRE_FALSE(entries.empty());
+        first = *std::min_element(entries.begin(), entries.end(),
+                                  [](const auto& a, const auto& b) { return a.Offset < b.Offset; });
+        REQUIRE(first.Size > 0);
     }
 
     uint64_t tableOffset = 0; // the header's u64 at byte 16, little-endian
     for (int i = 7; i >= 0; --i)
+    {
         tableOffset = (tableOffset << 8) | static_cast<unsigned char>(bytes[16 + i]);
+    }
     REQUIRE(tableOffset > FS::PACK_HEADER_SIZE);
     REQUIRE(tableOffset < bytes.size());
 
@@ -504,11 +546,11 @@ TEST_CASE("Package - a changed byte in Game.hpak's table stops it opening; in it
     CHECK(OpenPackedArchive(fixture.Out.Path()) == nullptr);
 
     std::string data = bytes;
-    data[FS::PACK_HEADER_SIZE] ^= 0x01;
+    data[first.Offset] ^= 0x01;
     WriteBytes(path, data);
     const auto archive = OpenPackedArchive(fixture.Out.Path());
     REQUIRE(archive != nullptr);
-    CHECK_FALSE(archive->Read(first).has_value());
+    CHECK_FALSE(archive->Read(first.Path).has_value());
 }
 
 TEST_CASE("Package - each pack makes new keys; a rebuilt Game.exe makes both again, an unchanged one neither")
@@ -539,7 +581,29 @@ TEST_CASE("Package - each pack makes new keys; a rebuilt Game.exe makes both aga
     CHECK(OpenPackedArchive(fixture.Out.Path()) != nullptr);
 }
 
-TEST_CASE("Package - a pack that fails to make or swap in Game.exe keeps the previous packed package")
+TEST_CASE("Package - an archive from an earlier pack, as big as the current one, is made again")
+{
+    PackageFixture       fixture;
+    const StagingCleanup staging{ Cooker::PackageStagingDir(fixture.Out.Path()) };
+    REQUIRE(Cooker::PackageGame(Packed(fixture.Desc())).Errors.empty());
+    const std::string earlier = ReadBytes(fixture.Out.Path() / FS::PACKAGE_ARCHIVE_NAME);
+
+    // New keys for the same content: a rebuilt Game.exe.
+    std::string exe = ReadBytes(fixture.Binaries.Path() / "Game.exe");
+    exe[0x50] ^= 0x01;
+    WriteBytes(fixture.Binaries.Path() / "Game.exe", exe);
+    REQUIRE(Cooker::PackageGame(Packed(fixture.Desc())).Errors.empty());
+    REQUIRE(ReadBytes(fixture.Out.Path() / FS::PACKAGE_ARCHIVE_NAME).size() == earlier.size());
+
+    WriteBytes(fixture.Out.Path() / FS::PACKAGE_ARCHIVE_NAME, earlier); // restored from a backup
+    REQUIRE(OpenPackedArchive(fixture.Out.Path()) == nullptr);
+    const Cooker::PackageResult again = Cooker::PackageGame(Packed(fixture.Desc()));
+    REQUIRE(again.Errors.empty());
+    CHECK(again.ArchiveWritten);
+    CHECK(OpenPackedArchive(fixture.Out.Path()) != nullptr);
+}
+
+TEST_CASE("Package - a pack that fails to make or swap in the pair keeps the previous packed package")
 {
     PackageFixture       fixture;
     const StagingCleanup staging{ Cooker::PackageStagingDir(fixture.Out.Path()) };
@@ -556,9 +620,18 @@ TEST_CASE("Package - a pack that fails to make or swap in Game.exe keeps the pre
         CHECK_FALSE(failed.ArchiveWritten);
         std::filesystem::remove_all(blocker.parent_path());
     }
-    SUBCASE("Game.exe is held open, so the archive already swapped in goes back")
+    SUBCASE("the game is running: its Game.hpak is open")
     {
-        std::ifstream held(fixture.Out.Path() / "Game.exe", std::ios::binary);
+        const auto held = OpenPackedArchive(fixture.Out.Path());
+        REQUIRE(held != nullptr);
+        const Cooker::PackageResult failed = Cooker::PackageGame(Packed(fixture.Desc()));
+        REQUIRE(failed.Errors.size() == 1);
+        CHECK(failed.Errors[0].find(FS::PACKAGE_ARCHIVE_NAME) != std::string::npos);
+        CHECK_FALSE(failed.ArchiveWritten);
+    }
+    SUBCASE("another program holds Game.exe, so the archive already swapped in goes back")
+    {
+        std::ifstream held(fixture.Out.Path() / "Game.exe", std::ios::binary); // no FILE_SHARE_DELETE
         REQUIRE(held.is_open());
         const Cooker::PackageResult failed = Cooker::PackageGame(Packed(fixture.Desc()));
         REQUIRE(failed.Errors.size() == 1);
@@ -574,4 +647,93 @@ TEST_CASE("Package - a pack that fails to make or swap in Game.exe keeps the pre
     REQUIRE(again.Errors.empty());
     CHECK(again.ArchiveWritten);
     CHECK(GameFiles(fixture) != before);
+}
+
+TEST_CASE("Package - packed over a loose package, a failed runtime copy keeps the loose content and no archive")
+{
+    PackageFixture       fixture;
+    const StagingCleanup staging{ Cooker::PackageStagingDir(fixture.Out.Path()) };
+    REQUIRE(Cooker::PackageGame(fixture.Desc()).Errors.empty());
+    const std::vector<std::string> loose = fixture.PackagedFiles();
+
+    // A changed DLL whose package copy cannot be overwritten, as when the loose game has it loaded.
+    fixture.Binaries.WriteFile("HedgehogEngine.dll", "binary HedgehogEngine.dll, rebuilt");
+    std::ifstream locked((fixture.Out.Path() / "HedgehogEngine.dll").wstring().c_str(), std::ios::binary, _SH_DENYRW);
+    REQUIRE(locked.is_open());
+    const Cooker::PackageResult failed = Cooker::PackageGame(Packed(fixture.Desc()));
+    locked.close();
+    REQUIRE_FALSE(failed.Errors.empty());
+    CHECK(failed.Errors[0].find("HedgehogEngine.dll") != std::string::npos);
+    CHECK_FALSE(failed.ArchiveWritten);
+    CHECK(fixture.PackagedFiles() == loose); // every content file still there, and no Game.hpak
+    CHECK(HasNoSwapLeftovers(fixture));
+
+    const Cooker::PackageResult again = Cooker::PackageGame(Packed(fixture.Desc()));
+    REQUIRE(again.Errors.empty());
+    CHECK(fixture.PackagedFiles() == ExpectedPackedPackage());
+}
+
+TEST_CASE("Package - an interrupted swap is undone whole by the next run, even one that fails")
+{
+    PackageFixture       fixture;
+    const StagingCleanup staging{ Cooker::PackageStagingDir(fixture.Out.Path()) };
+    REQUIRE(Cooker::PackageGame(Packed(fixture.Desc())).Errors.empty());
+    const std::string           before  = GameFiles(fixture);
+    const std::filesystem::path out     = fixture.Out.Path();
+    const std::filesystem::path pending = staging.Folder / "swap.pending";
+
+    SUBCASE("stopped after the archive went in, before Game.exe")
+    {
+        std::filesystem::rename(out / "Game.hpak", out / "Game.hpak.old");
+        fixture.Out.WriteFile("Game.hpak", "the new archive");
+        std::filesystem::rename(out / "Game.exe", out / "Game.exe.old");
+        fixture.Out.WriteFile("Game.exe.new", "the new Game.exe");
+    }
+    SUBCASE("stopped before Game.exe was moved aside")
+    {
+        std::filesystem::rename(out / "Game.hpak", out / "Game.hpak.old");
+        fixture.Out.WriteFile("Game.hpak", "the new archive");
+        fixture.Out.WriteFile("Game.exe.new", "the new Game.exe");
+    }
+    SUBCASE("stopped before anything moved")
+    {
+        fixture.Out.WriteFile("Game.hpak.new", "the new archive");
+        fixture.Out.WriteFile("Game.exe.new", "the new Game.exe");
+    }
+    WriteBytes(pending, "A pack is putting Game.hpak and Game.exe in place.\n");
+
+    // A run that then fails before making a pair of its own (the writer's temporary file is blocked).
+    fixture.Project.WriteFile("Assets/Models/crate.obj", "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
+    const std::filesystem::path blocker = out / (std::string(FS::PACKAGE_ARCHIVE_NAME) + ".new.tmp");
+    std::filesystem::create_directories(blocker / "x");
+    const Cooker::PackageResult failed = Cooker::PackageGame(Packed(fixture.Desc()));
+    std::filesystem::remove_all(blocker);
+    CHECK_FALSE(failed.Errors.empty());
+    CHECK(GameFiles(fixture) == before);
+    CHECK(HasNoSwapLeftovers(fixture));
+    CHECK(OpenPackedArchive(out) != nullptr);
+}
+
+TEST_CASE("Package - a finished swap's .old files are removed by the next run, and one that cannot be is a warning")
+{
+    PackageFixture       fixture;
+    const StagingCleanup staging{ Cooker::PackageStagingDir(fixture.Out.Path()) };
+    REQUIRE(Cooker::PackageGame(Packed(fixture.Desc())).Errors.empty());
+    fixture.Project.WriteFile("Assets/Models/crate.obj", "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
+
+    MappedImage running(fixture.Out.Path() / "Game.exe");
+    REQUIRE(running.IsMapped());
+    const Cooker::PackageResult packed = Cooker::PackageGame(Packed(fixture.Desc()));
+    REQUIRE(packed.Errors.empty());
+    CHECK(packed.ArchiveWritten);
+    REQUIRE(packed.Warnings.size() == 1);
+    CHECK(packed.Warnings[0].find("Game.exe.old") != std::string::npos);
+    CHECK(OpenPackedArchive(fixture.Out.Path()) != nullptr);
+
+    running.Release();
+    const Cooker::PackageResult next = Cooker::PackageGame(Packed(fixture.Desc()));
+    REQUIRE(next.Errors.empty());
+    CHECK(next.Warnings.empty());
+    CHECK(HasNoSwapLeftovers(fixture));
+    CHECK(fixture.PackagedFiles() == ExpectedPackedPackage());
 }

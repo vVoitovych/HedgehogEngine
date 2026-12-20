@@ -15,10 +15,11 @@ the Cooker and the Editor hold the texture encoder, never the game).
 - Package layout mirrors the runtime mounts: `engine://X` and `project://X` at `<out>/X`, `assets://X` at
   `<out>/Assets/X` (`ToPackagePath`, which refuses `..` leaving a mount).
 - `<out>/manifest.yaml` (path, size, FNV-1a 64 hash) makes cooks incremental: only changed or missing files are copied,
-  and files no longer referenced are removed. A path written this time under another ASCII case (an asset renamed
-  only in case) that is the same file on disk is renamed to the new spelling instead (its folders keep theirs);
-  in a case-sensitive folder the old file is removed. The package holds the closure and nothing else (with `Pack`, the
-  staging folder does; see Package).
+  and files no longer referenced are removed. A file that cannot be copied or written stops the removals (the
+  manifest keeps listing what stayed, so the next cook removes it): a failed cook removes nothing. A path written this
+  time under another ASCII case (an asset renamed only in case) that is the same file on disk is renamed to the new
+  spelling instead (its folders keep theirs); in a case-sensitive folder the old file is removed. The
+  package holds the closure and nothing else (with `Pack`, the staging folder does; see Package).
 - Engine shaders are recompiled first when a `.spv` is missing or older (`CompileEngineShaders`, glslc from
   `ThirdParty/glslc` unless `--glslc`); without sources or glslc they ship as last compiled, with a warning.
 
@@ -43,18 +44,26 @@ package file). `Game.exe` is therefore not cooked into `<out>` with the other ru
 binaries' `Game.exe` is never modified, and a loose package copies the plain one back.
 
 Both are made again unless `archive.stamp` in the staging folder says they were made from it and from the binaries'
-`Game.exe` as they are now (the staging manifest's hash, the archive's size, and both `Game.exe` hashes), so an
-interrupted pack, a replaced file or a rebuilt `Game.exe` is fixed by the next one. They are written beside their
-places as `Game.hpak.new` and `Game.exe.new`, then the runtime files and licences are cooked into `<out>` (removing the
-content an earlier loose package's manifest lists, and the folders it emptied, and nothing else), then both are swapped
-in, the previous ones kept as `.old` until both are in place and put back if either rename fails (the game running):
-a failed packed run over a packed package leaves it working. A run cleans up `.new`/`.old` files an interrupted one
-left. A packed package may then hold only those files, `Game.hpak`, `manifest.yaml` and `Logs/` (a crashed run's log);
-any other file fails it. A plan error fails a packed package before anything is written. A successful loose package
+`Game.exe` as they are now (the hashes of the staging manifest, the archive and both `Game.exe`s: an archive is tied to
+one key set, so its size is not enough), so an interrupted pack, a replaced file or a rebuilt `Game.exe` is fixed by
+the next one. They are written beside their places as `Game.hpak.new` and `Game.exe.new`, then the runtime files and
+licences are cooked into `<out>` (removing the content an earlier loose package's manifest lists, and the folders it
+emptied, and nothing else, and nothing at all if a copy failed), then both are swapped in under `swap.pending` in the
+staging folder, the previous ones kept as `.old`. If either rename fails (the game running holds `Game.hpak`), the
+previous pair is put back; after an interrupted run the marker has the next run (packed or loose) put it back whole
+before anything else, never half of each. An `.old` a finished swap cannot remove (Windows renames a running `Game.exe`
+but does not delete it) is a warning, allowed in the package, and removed by the next run. Limitation: runtime DLLs are
+cooked in place, so a swap that fails after they changed leaves the previous pair beside newer DLLs. A packed package
+may then hold only those files, `Game.hpak`, `manifest.yaml` and `Logs/` (a crashed run's log); any other file fails
+it. A plan error fails a packed package before anything is written. A successful loose package
 removes a `Game.hpak` left by a packed one (it would win over the loose files).
 
 **Code signing:** `UpdateResourceW` changes `Game.exe`, so sign the package's `Game.exe` (signtool) after packaging,
-never before.
+never before, and again after every pack: signing changes its hash, so the next pack makes both files again, with new
+keys and an unsigned `Game.exe`.
+
+CookerCore logs nothing of its own, but the FileSystem calls it makes for packing (`GeneratePackSecrets`, `PackWriter`,
+`ParsePackKeys` through `ReadEmbeddedKeys`) log their failures; its errors then say "see the log".
 
 ## Texture compression (`TextureCompression.hpp`)
 

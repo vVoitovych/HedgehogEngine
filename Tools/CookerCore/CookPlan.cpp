@@ -383,6 +383,20 @@ namespace Cooker
                 ++result.TexturesCompressed;
         }
 
+        // A file that could not be written stops the removals: the package keeps what it had (a game
+        // packed over a loose one keeps its loose content), and the manifest keeps listing those files,
+        // so the next cook removes them.
+        if (!result.Errors.empty())
+        {
+            for (const auto& [path, entry] : previous)
+            {
+                written.emplace(path, entry);
+            }
+            if (!WriteManifest(outDir, written))
+                result.Errors.push_back((outDir / MANIFEST_FILE_NAME).string() + " cannot be written.");
+            return result;
+        }
+
         // Files an earlier cook packaged that the project no longer references. A path written this
         // time under another ASCII case (an asset renamed only in case) is, in a case-insensitive
         // folder, the one file just copied over: removing it would remove that copy, so it is renamed
