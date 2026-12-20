@@ -70,6 +70,17 @@ Scene:
             std::sort(files.begin(), files.end());
             return files;
         }
+
+        // Renames the crate model only in case (crate.obj to Crate.obj), with new bytes, and the scene
+        // to match.
+        void RenameCrateInCase(const std::string& bytes)
+        {
+            std::filesystem::rename(Project.Path() / "Assets/Models/crate.obj", Project.Path() / "Assets/Models/Crate.obj");
+            Project.WriteFile("Assets/Models/Crate.obj", bytes);
+            std::string level = LEVEL;
+            level.replace(level.find("Models\\crate.obj"), 16, "Models\\Crate.obj");
+            Project.WriteFile("Assets/Scenes/Level.yaml", level);
+        }
     };
 
     inline const std::vector<std::string> EXPECTED_PACKAGE = {
