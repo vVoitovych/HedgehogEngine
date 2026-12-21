@@ -80,8 +80,20 @@ namespace Cooker
     // previous manifest lists and the plan no longer has is removed, so the package holds the
     // closure and nothing else. The plan's textures are encoded first, each recorded by its image's
     // hash and TEXTURE_ENCODER_VERSION, so only a changed image is encoded again; one that does not
-    // decode fails the cook naming it before anything is copied.
-    [[nodiscard]] CookResult CookPackage(const CookPlan& plan, const std::filesystem::path& outDir);
+    // decode fails the cook naming it before anything is copied. A file that cannot be copied or
+    // written stops the removals: the manifest keeps listing what stayed, so the next cook removes it.
+    struct CookOptions
+    {
+        // False: nothing is removed, and the manifest keeps the previous entries the plan no longer has,
+        // so a later cook removes them (packing removes a loose package's content only once its archive
+        // is in place).
+        bool RemoveStale = true;
+        // Package paths (relative, generic) the cook neither writes, lists nor removes: a packed
+        // package's Game.exe, which packaging writes itself.
+        std::vector<std::string> Unmanaged;
+    };
+    [[nodiscard]] CookResult CookPackage(const CookPlan& plan, const std::filesystem::path& outDir,
+                                         const CookOptions& options = {});
 
     // FNV-1a 64 of a file's bytes, as 16 hex digits; nullopt when it cannot be read.
     [[nodiscard]] std::optional<std::string> HashFile(const std::filesystem::path& path);

@@ -427,6 +427,9 @@ namespace
         out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
     }
 
+    // The marker a swap over an earlier packed package writes before it moves anything.
+    constexpr const char* SWAP_MARKER_BOTH_EXISTED = "Game.hpak 1\nGame.exe 1\nend\n";
+
     bool HasNoSwapLeftovers(const PackageFixture& fixture)
     {
         for (const char* name : { "Game.exe.new", "Game.exe.old", "Game.hpak.new", "Game.hpak.old" })
@@ -700,7 +703,17 @@ TEST_CASE("Package - an interrupted swap is undone whole by the next run, even o
         fixture.Out.WriteFile("Game.hpak.new", "the new archive");
         fixture.Out.WriteFile("Game.exe.new", "the new Game.exe");
     }
-    WriteBytes(pending, "A pack is putting Game.hpak and Game.exe in place.\n");
+    SUBCASE("stopped after both went in, before the marker was removed")
+    {
+        std::filesystem::rename(out / "Game.hpak", out / "Game.hpak.old");
+        fixture.Out.WriteFile("Game.hpak", "the new archive");
+        std::filesystem::rename(out / "Game.exe", out / "Game.exe.old");
+        fixture.Out.WriteFile("Game.exe", "the new Game.exe");
+    }
+    SUBCASE("a recovery already put the pair back, and its marker stayed")
+    {
+    }
+    WriteBytes(pending, SWAP_MARKER_BOTH_EXISTED);
 
     // A run that then fails before making a pair of its own (the writer's temporary file is blocked).
     fixture.Project.WriteFile("Assets/Models/crate.obj", "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
@@ -736,4 +749,72 @@ TEST_CASE("Package - a finished swap's .old files are removed by the next run, a
     CHECK(next.Warnings.empty());
     CHECK(HasNoSwapLeftovers(fixture));
     CHECK(fixture.PackagedFiles() == ExpectedPackedPackage());
+}
+
+TEST_CASE("Package - a first pack interrupted mid-swap leaves nothing of it once the next run, loose, recovers")
+{
+    PackageFixture       fixture;
+    const StagingCleanup staging{ Cooker::PackageStagingDir(fixture.Out.Path()) };
+    std::filesystem::create_directories(staging.Folder);
+    WriteBytes(staging.Folder / "swap.pending", "Game.hpak 0\nGame.exe 0\nend\n");
+    fixture.Out.WriteFile("Game.hpak", "the new archive, swapped in where there was none");
+    fixture.Out.WriteFile("Game.exe.new", "the new Game.exe");
+
+    const Cooker::PackageResult loose = Cooker::PackageGame(fixture.Desc());
+    REQUIRE(loose.Errors.empty());
+    CHECK(fixture.PackagedFiles() == ExpectedPackage()); // no Game.hpak, no .new
+    CHECK(HasNoSwapLeftovers(fixture));
+}
+
+TEST_CASE("Package - a swap does not start while an earlier .old is held, and the package is left as it was")
+{
+    PackageFixture       fixture;
+    const StagingCleanup staging{ Cooker::PackageStagingDir(fixture.Out.Path()) };
+    REQUIRE(Cooker::PackageGame(Packed(fixture.Desc())).Errors.empty());
+    const std::string before = GameFiles(fixture);
+
+    // A Game.exe.old a finished swap could not remove, still mapped (still running).
+    std::filesystem::copy_file(fixture.Out.Path() / "Game.exe", fixture.Out.Path() / "Game.exe.old");
+    MappedImage running(fixture.Out.Path() / "Game.exe.old");
+    REQUIRE(running.IsMapped());
+    fixture.Project.WriteFile("Assets/Models/crate.obj", "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
+
+    const Cooker::PackageResult refused = Cooker::PackageGame(Packed(fixture.Desc()));
+    REQUIRE(refused.Errors.size() == 1);
+    CHECK(refused.Errors[0].find("Game.exe.old") != std::string::npos);
+    CHECK(refused.Warnings.size() == 1); // it could not be removed either
+    CHECK_FALSE(refused.ArchiveWritten);
+    CHECK(GameFiles(fixture) == before);
+    CHECK(OpenPackedArchive(fixture.Out.Path()) != nullptr);
+
+    running.Release();
+    const Cooker::PackageResult again = Cooker::PackageGame(Packed(fixture.Desc()));
+    REQUIRE(again.Errors.empty());
+    CHECK(again.ArchiveWritten);
+    CHECK(HasNoSwapLeftovers(fixture));
+}
+
+TEST_CASE("Package - packed over a loose package, a failed swap keeps the loose content and its Game.exe")
+{
+    PackageFixture       fixture;
+    const StagingCleanup staging{ Cooker::PackageStagingDir(fixture.Out.Path()) };
+    REQUIRE(Cooker::PackageGame(fixture.Desc()).Errors.empty());
+    const std::vector<std::string> loose = fixture.PackagedFiles();
+    const std::string              exe   = ReadBytes(fixture.Out.Path() / "Game.exe");
+
+    {
+        std::ifstream held(fixture.Out.Path() / "Game.exe", std::ios::binary); // no FILE_SHARE_DELETE
+        REQUIRE(held.is_open());
+        const Cooker::PackageResult failed = Cooker::PackageGame(Packed(fixture.Desc()));
+        REQUIRE_FALSE(failed.Errors.empty());
+        CHECK(failed.Errors[0].find("Game.exe") != std::string::npos);
+        CHECK_FALSE(failed.ArchiveWritten);
+    }
+    CHECK(fixture.PackagedFiles() == loose);
+    CHECK(ReadBytes(fixture.Out.Path() / "Game.exe") == exe);
+    CHECK(HasNoSwapLeftovers(fixture));
+
+    REQUIRE(Cooker::PackageGame(Packed(fixture.Desc())).Errors.empty());
+    CHECK(fixture.PackagedFiles() == ExpectedPackedPackage());
+    CHECK(OpenPackedArchive(fixture.Out.Path()) != nullptr);
 }

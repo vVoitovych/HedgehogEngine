@@ -46,14 +46,22 @@ binaries' `Game.exe` is never modified, and a loose package copies the plain one
 Both are made again unless `archive.stamp` in the staging folder says they were made from it and from the binaries'
 `Game.exe` as they are now (the hashes of the staging manifest, the archive and both `Game.exe`s: an archive is tied to
 one key set, so its size is not enough), so an interrupted pack, a replaced file or a rebuilt `Game.exe` is fixed by
-the next one. They are written beside their places as `Game.hpak.new` and `Game.exe.new`, then the runtime files and
-licences are cooked into `<out>` (removing the content an earlier loose package's manifest lists, and the folders it
-emptied, and nothing else, and nothing at all if a copy failed), then both are swapped in under `swap.pending` in the
-staging folder, the previous ones kept as `.old`. If either rename fails (the game running holds `Game.hpak`), the
-previous pair is put back; after an interrupted run the marker has the next run (packed or loose) put it back whole
-before anything else, never half of each. An `.old` a finished swap cannot remove (Windows renames a running `Game.exe`
-but does not delete it) is a warning, allowed in the package, and removed by the next run. Limitation: runtime DLLs are
-cooked in place, so a swap that fails after they changed leaves the previous pair beside newer DLLs. A packed package
+the next one. The order keeps the package playing whatever fails:
+
+1. both are written beside their places as `Game.hpak.new` and `Game.exe.new`;
+2. the runtime files and licences are copied into `<out>` (`CookOptions::RemoveStale` off, `Game.exe` `Unmanaged`:
+   the cook never writes, lists or removes it), removing nothing;
+3. both are swapped in under `swap.pending` in the staging folder, a journal written before anything moves that
+   records whether each existed; the previous ones are kept as `.old`, and a failed rename (the game running holds
+   `Game.hpak`) puts the previous pair back;
+4. only then is the content an earlier loose package's manifest lists removed, and the folders that emptied.
+
+After an interrupted run, the journal has the next run (packed or loose) put the previous pair back whole before
+anything else, by what it recorded rather than by what is missing, so running that recovery again changes nothing. A
+swap starts only with no `.old` left, so an `.old` under the journal is always its own: one a finished swap cannot
+remove (Windows renames a running `Game.exe` but does not delete it) is a warning, allowed in the package, and refused
+by the next pack until the game is closed. Limitation: runtime DLLs are copied in place in step 2, so a swap that
+then fails leaves the previous pair beside newer DLLs. A packed package
 may then hold only those files, `Game.hpak`, `manifest.yaml` and `Logs/` (a crashed run's log); any other file fails
 it. A plan error fails a packed package before anything is written. A successful loose package
 removes a `Game.hpak` left by a packed one (it would win over the loose files).

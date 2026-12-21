@@ -29,6 +29,7 @@
 #include <memory>
 #include <set>
 #include <string_view>
+#include <tuple>
 
 namespace Cooker
 {
@@ -293,7 +294,7 @@ namespace Cooker
         return std::string(text);
     }
 
-    CookResult CookPackage(const CookPlan& plan, const std::filesystem::path& outDir)
+    CookResult CookPackage(const CookPlan& plan, const std::filesystem::path& outDir, const CookOptions& options)
     {
         CookResult result;
         if (!plan.Errors.empty())
@@ -306,7 +307,7 @@ namespace Cooker
         std::map<std::string, ManifestEntry>       written;
 
         // Encoded first, in memory, so an image that does not decode leaves the package untouched.
-        std::vector<std::pair<std::filesystem::path, std::vector<std::byte>>> encoded;
+        std::vector<std::tuple<std::string, std::filesystem::path, std::vector<std::byte>>> encoded;
         for (const CompressedTextureFile& texture : plan.Textures)
         {
             const std::string           key    = texture.Target.generic_string();
@@ -328,7 +329,7 @@ namespace Cooker
             }
             else if (std::optional<std::vector<std::byte>> bytes = EncodeTexture(texture))
             {
-                encoded.emplace_back(target, std::move(*bytes));
+                encoded.emplace_back(key, target, std::move(*bytes));
             }
             else
             {
@@ -371,26 +372,36 @@ namespace Cooker
             written[key] = { size, *hash };
         }
 
-        for (const auto& [target, bytes] : encoded)
+        for (const auto& [key, target, bytes] : encoded)
         {
             std::error_code error;
             std::filesystem::create_directories(target.parent_path(), error);
             std::ofstream file(target, std::ios::binary);
             file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
             if (!file)
+            {
+                // Truncated: not recorded with the new hash, so the next cook encodes it again.
+                written.erase(key);
                 result.Errors.push_back(target.string() + " cannot be written.");
+            }
             else
                 ++result.TexturesCompressed;
         }
 
+        const auto unmanaged = [&](const std::string& path)
+        { return std::find(options.Unmanaged.begin(), options.Unmanaged.end(), path) != options.Unmanaged.end(); };
+
         // A file that could not be written stops the removals: the package keeps what it had (a game
         // packed over a loose one keeps its loose content), and the manifest keeps listing those files,
         // so the next cook removes them.
-        if (!result.Errors.empty())
+        if (!result.Errors.empty() || !options.RemoveStale)
         {
             for (const auto& [path, entry] : previous)
             {
-                written.emplace(path, entry);
+                if (!unmanaged(path))
+                {
+                    written.emplace(path, entry);
+                }
             }
             if (!WriteManifest(outDir, written))
                 result.Errors.push_back((outDir / MANIFEST_FILE_NAME).string() + " cannot be written.");
@@ -409,7 +420,7 @@ namespace Cooker
         }
         for (const auto& [path, entry] : previous)
         {
-            if (written.contains(path))
+            if (written.contains(path) || unmanaged(path))
             {
                 continue;
             }

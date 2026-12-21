@@ -8,6 +8,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <initializer_list>
 #include <iterator>
 #include <string>
 #include <vector>
@@ -219,4 +220,78 @@ TEST_CASE("Cooker - an asset renamed only in case stays in the package with its 
     const std::string manifest(std::istreambuf_iterator<char>(manifestFile), {});
     CHECK(manifest.find("Assets/Models/Crate.obj") != std::string::npos);
     CHECK(manifest.find("Assets/Models/crate.obj") == std::string::npos);
+}
+
+namespace
+{
+    Cooker::CookPlan PlanOf(const TempDir& source, std::initializer_list<const char*> names)
+    {
+        Cooker::CookPlan plan;
+        for (const char* name : names)
+        {
+            plan.Files.push_back({ std::string("assets://") + name, source.Path() / name, name });
+        }
+        return plan;
+    }
+
+    std::string ReadText(const std::filesystem::path& path)
+    {
+        std::ifstream in(path, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    }
+}
+
+TEST_CASE("Cooker - a cook with a failed copy removes nothing, and its manifest keeps what stayed")
+{
+    TempDir source;
+    TempDir out;
+    for (const char* name : { "a.txt", "b.txt", "c.txt" })
+    {
+        source.WriteFile(name, name);
+    }
+    REQUIRE(Cooker::CookPackage(PlanOf(source, { "a.txt", "b.txt" }), out.Path()).Errors.empty());
+
+    // b.txt is dropped and c.txt added, but a folder holds c.txt's name.
+    std::filesystem::create_directories(out.Path() / "c.txt" / "x");
+    const Cooker::CookResult failed = Cooker::CookPackage(PlanOf(source, { "a.txt", "c.txt" }), out.Path());
+    CHECK_FALSE(failed.Errors.empty());
+    CHECK(failed.Removed == 0);
+    CHECK(std::filesystem::exists(out.Path() / "b.txt"));
+    CHECK(ReadText(out.Path() / Cooker::MANIFEST_FILE_NAME).find("b.txt") != std::string::npos);
+
+    // With nothing in the way, the next cook removes it.
+    std::filesystem::remove_all(out.Path() / "c.txt");
+    const Cooker::CookResult again = Cooker::CookPackage(PlanOf(source, { "a.txt", "c.txt" }), out.Path());
+    REQUIRE(again.Errors.empty());
+    CHECK(again.Removed == 1);
+    CHECK_FALSE(std::filesystem::exists(out.Path() / "b.txt"));
+}
+
+TEST_CASE("Cooker - RemoveStale off copies and keeps stale entries for the next cook; Unmanaged is never touched")
+{
+    TempDir source;
+    TempDir out;
+    for (const char* name : { "a.txt", "b.txt", "Game.exe" })
+    {
+        source.WriteFile(name, name);
+    }
+    REQUIRE(Cooker::CookPackage(PlanOf(source, { "a.txt", "b.txt", "Game.exe" }), out.Path()).Errors.empty());
+    out.WriteFile("Game.exe", "the packager's own");
+
+    Cooker::CookOptions deferred;
+    deferred.RemoveStale = false;
+    deferred.Unmanaged   = { "Game.exe" };
+    const Cooker::CookResult copied = Cooker::CookPackage(PlanOf(source, { "a.txt" }), out.Path(), deferred);
+    REQUIRE(copied.Errors.empty());
+    CHECK(copied.Removed == 0);
+    CHECK(std::filesystem::exists(out.Path() / "b.txt"));
+    CHECK(ReadText(out.Path() / Cooker::MANIFEST_FILE_NAME).find("Game.exe") == std::string::npos);
+
+    Cooker::CookOptions removing;
+    removing.Unmanaged             = { "Game.exe" };
+    const Cooker::CookResult swept = Cooker::CookPackage(PlanOf(source, { "a.txt" }), out.Path(), removing);
+    REQUIRE(swept.Errors.empty());
+    CHECK(swept.Removed == 1);
+    CHECK_FALSE(std::filesystem::exists(out.Path() / "b.txt"));
+    CHECK(ReadText(out.Path() / "Game.exe") == "the packager's own");
 }
