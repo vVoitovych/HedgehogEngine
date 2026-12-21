@@ -238,7 +238,8 @@ Every clip is decoded whole into memory: a three-minute stereo track at 48 kHz t
 
 ## 3. Package archive (`.hpak`)
 
-A packaged game's content is meant to go in one file, `Game.hpak`, written by the Cooker and mounted by the engine.
+A packed package (the default; `--no-pack` ships loose files) holds its content in one file, `Game.hpak`, written by
+the Cooker and mounted by the engine.
 The format is defined once, in `FileSystem/api/PackArchive.hpp`: `PackWriter` writes it, and `PackArchive` reads it,
 memory-mapped and safe from any thread. All values are little-endian.
 
