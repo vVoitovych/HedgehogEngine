@@ -540,5 +540,60 @@ is its eleven passes summed.
 The epic adds 0.07 ms of GPU time to the default frame (FXAA most of it) and 0.15 ms with
 everything on; the wall frame stays near 2.5 ms, far inside the 16.6 ms budget.
 
+### 2026-12-20 (HE-567) - packed and loose load times
+
+The cost of an encrypted, signed `Game.hpak` (epic HE-543) against loose files, measured on the
+packaged game rather than the editor. Machine: Intel Core Ultra 9 275HX, 32 GB, NVIDIA GeForce RTX
+5070 Ti, SK hynix NVMe SSD, Windows 11 Home build 26300, display at 2560 wide and 60 Hz (240 Hz
+possible). Commit `2b246755` (branch `archive/HE-566-embed-keys`, stacked on HE-572), Release binaries.
+
+Method: FeatureTest packaged twice from the same binaries into a folder outside OneDrive, 51 MB packed
+and 52 MB loose:
+
+```
+Cooker.exe --project Projects\FeatureTest --out <dir>\packed --package --all-scenes --binaries <bin>
+Cooker.exe --project Projects\FeatureTest --out <dir>\loose --package --all-scenes --no-pack --binaries <bin>
+```
+
+`<bin>` is `Binaries\windows-x86_64\Release`. A PowerShell script then ran each package's own
+`Game.exe` from its folder: `Start-Process -PassThru -WorkingDirectory <package> -RedirectStandardOutput`,
+timed with a `Stopwatch` from start to exit (window, Vulkan device, the startup scene `Default.yaml`,
+the frames, teardown), with the process's `PeakWorkingSet64` read every 20 ms until it exited. Each
+batch ran `--frames 1` six times per package, alternating packed and loose, then `--frames 600` three
+times each for the average FPS `Game.exe` logs (frames after the first over their time). Two batches;
+the second after fixing the script to read exit codes (every run there exited 0). Run 1 is each
+batch's first run. It is not a cold start: the packages had just been written, so the files were in
+the OS cache, and flushing that needs administrator rights.
+
+`--frames 1`, ms / peak working set MB:
+
+| Batch | Package | 1 | 2 | 3 | 4 | 5 | 6 | Mean ms of 2-6 |
+|-------|---------|---|---|---|---|---|---|----------------|
+| 1 | packed | 1625 / 398.2 | 1350 / 396.4 | 1333 / 396.5 | 1333 / 398.4 | 1449 / 397.1 | 1350 / 395.9 | 1363 |
+| 1 | loose | 1910 / 393.2 | 1330 / 392.5 | 1329 / 393.1 | 1329 / 392.5 | 1330 / 392.6 | 1295 / 392.6 | 1322.6 |
+| 2 | packed | 1395 / 396.0 | 1352 / 396.9 | 1317 / 397.1 | 1315 / 398.2 | 1320 / 398.2 | 1296 / 396.8 | 1320 |
+| 2 | loose | 1370 / 391.6 | 1429 / 391.7 | 1299 / 393.3 | 1290 / 392.3 | 1295 / 392.0 | 1247 / 391.9 | 1312 |
+
+`--frames 600`, average FPS / wall ms / peak working set MB:
+
+| Batch | Package | 1 | 2 | 3 |
+|-------|---------|---|---|---|
+| 1 | packed | 60.3 / 11330 / 397.9 | 65.2 / 10595 / 399.3 | 65.8 / 10509 / 398.4 |
+| 1 | loose | 60.5 / 11309 / 391.1 | 64.5 / 10681 / 391.0 | 60.6 / 11322 / 392.6 |
+| 2 | packed | 63.6 / 10781 / 398.5 | 65.1 / 10579 / 396.4 | 61.2 / 11187 / 396.1 |
+| 2 | loose | 63.8 / 10740 / 393.2 | 62.1 / 11012 / 392.0 | 62.0 / 11027 / 391.6 |
+
+A packed start is 0.6% (batch 2) to 3.1% (batch 1) slower in the mean of runs 2-6, 8-40 ms of a 1.3 s
+start. That is inside the 10% the epic allowed, so there is no follow-up ticket. The first runs
+disagree in both directions (one loose first run took 1910 ms), so they are noise of that order. A packed
+game peaks about 5 MB higher (396-399 MB against 391-393 MB); the archive's decrypted table and chunk
+buffers are the likely cause, not measured further.
+
+The FPS runs do not separate the two: FeatureTest has `vsync: true`, the display ran at 60 Hz, and both
+ranges (packed 60.3-65.8, loose 60.5-64.5) overlap. Why some runs average above 60 is not explained
+here (perhaps frames presented before the swapchain throttles); it is the same for both. These runs
+decrypt only at load: the startup scene streams no audio and loads no other scene. Streamed audio
+and later scene loads from `Game.hpak` decrypt chunks while playing, and were not measured.
+
 When a change intentionally alters performance, re-run the benchmark and update
 this table (keep the old row set; add a dated entry below it so history accumulates).
