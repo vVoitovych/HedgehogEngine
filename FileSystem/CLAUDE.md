@@ -96,6 +96,11 @@ The `.hpak` format (layout in `Docs/Assets.md`), defined once for both sides; `s
   wipe themselves when destroyed; `GeneratePackSecrets()` makes a fresh set. The archive tests run plain, encrypted
   and signed (one `GeneratePackSecrets()` set per run); `test_pack_forgery.cpp` forges a chunk that keeps its GCM tag
   (GHASH solved with the known key, raw AES through CNG) and shows it read from an encrypted archive, refused signed.
+- `PackKeysBlob` (`SerializePackKeys`, `ParsePackKeys`): `PackKeys` as `PACK_KEYS_BLOB_SIZE` bytes (magic `HKEY`, a u32
+  little-endian version, the encryption key, the public key), the form a packaged `Game.exe` carries them in
+  (a language-neutral RCDATA resource named `PACK_KEYS_RESOURCE_NAME`; `Game/EmbeddedKeys.hpp` reads it, packaging
+  writes it). The blob wipes itself; a blob of another size, magic or
+  version is refused with a log.
 - `MakePackKey`: backslashes become slashes; `.`, `..` and repeated slashes fold; ASCII letters are lowered. An empty
   path, a rooted one, one holding `:`, or one that leaves the root has no key.
 - Windows only: the mapping uses Win32.

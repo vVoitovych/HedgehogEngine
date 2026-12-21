@@ -5,6 +5,7 @@
 #include "Logger/api/Logger.hpp"
 #include "test_helpers.hpp"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstring>
@@ -12,6 +13,7 @@
 #include <functional>
 #include <iterator>
 #include <mutex>
+#include <new>
 #include <optional>
 #include <span>
 #include <string>
@@ -1019,4 +1021,45 @@ TEST_CASE("PackArchive - a signed table missing digests, or with a byte too many
         CHECK(errors.Take() == 1);
         CHECK(errors.Last().find("one tag and one digest per chunk") != std::string::npos);
     }
+}
+
+TEST_CASE("PackKeysBlob - keys round-trip; a blob of another size, magic or version is refused")
+{
+    const FS::PackSecrets  secrets = TestSecrets();
+    const FS::PackKeysBlob blob    = FS::SerializePackKeys(secrets.Keys);
+    CHECK(std::equal(FS::PACK_KEYS_BLOB_MAGIC.begin(), FS::PACK_KEYS_BLOB_MAGIC.end(), blob.Bytes.begin()));
+    CHECK(blob.Bytes[4] == std::byte{ 1 }); // the version, little-endian
+    CHECK(blob.Bytes[7] == std::byte{ 0 });
+
+    const std::optional<FS::PackKeys> parsed = FS::ParsePackKeys(blob.Bytes);
+    REQUIRE(parsed);
+    CHECK(parsed->Encryption == secrets.Keys.Encryption);
+    CHECK(parsed->Verification == secrets.Keys.Verification);
+
+    const std::vector<std::byte> bytes(blob.Bytes.begin(), blob.Bytes.end());
+    ErrorCount                   errors;
+    CHECK_FALSE(FS::ParsePackKeys(std::span(bytes).first(bytes.size() - 1)));
+    std::vector<std::byte> longer = bytes;
+    longer.push_back(std::byte{ 0 });
+    CHECK_FALSE(FS::ParsePackKeys(longer));
+    std::vector<std::byte> magic = bytes;
+    magic[0]                     = std::byte{ 'X' };
+    CHECK_FALSE(FS::ParsePackKeys(magic));
+    std::vector<std::byte> version = bytes;
+    version[4]                     = std::byte{ 2 };
+    CHECK_FALSE(FS::ParsePackKeys(version));
+    CHECK_FALSE(FS::ParsePackKeys({}));
+    CHECK(errors.Take() == 5); // one log each
+}
+
+TEST_CASE("PackKeysBlob - wipes its bytes when destroyed")
+{
+    // Destroyed in place in storage the test owns, so the bytes can be read after. Formally, reading
+    // them is past the object's lifetime; it holds because the destructor is out of line in
+    // FileSystem.dll and wipes with SecureZeroMemory, so no store can be elided.
+    alignas(FS::PackKeysBlob) std::array<std::byte, sizeof(FS::PackKeysBlob)> storage{};
+    auto* blob = new (storage.data()) FS::PackKeysBlob(FS::SerializePackKeys(TestSecrets().Keys));
+    REQUIRE(std::any_of(blob->Bytes.begin(), blob->Bytes.end(), [](std::byte b) { return b != std::byte{ 0 }; }));
+    blob->~PackKeysBlob();
+    CHECK(std::all_of(storage.begin(), storage.end(), [](std::byte b) { return b == std::byte{ 0 }; }));
 }

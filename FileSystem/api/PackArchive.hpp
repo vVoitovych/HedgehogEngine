@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -98,6 +99,39 @@ namespace FS
     // A fresh random encryption key and signing key pair, or nullopt, logged, when the system's
     // cryptography fails.
     [[nodiscard]] FILE_SYSTEM_API std::optional<PackSecrets> GeneratePackSecrets();
+
+    // PackKeys as bytes, the form a packaged game carries them in: a language-neutral RCDATA resource
+    // of Game.exe named PACK_KEYS_RESOURCE_NAME, written by packaging. PACK_KEYS_BLOB_SIZE bytes:
+    //
+    //   [ 0,  4)  magic "HKEY" (PACK_KEYS_BLOB_MAGIC)
+    //   [ 4,  8)  u32 version, little-endian (PACK_KEYS_BLOB_VERSION)
+    //   [ 8, 40)  PackKeys::Encryption
+    //   [40,104)  PackKeys::Verification
+    inline constexpr wchar_t                  PACK_KEYS_RESOURCE_NAME[] = L"HEDGEHOG_PACK_KEYS";
+    inline constexpr std::array<std::byte, 4> PACK_KEYS_BLOB_MAGIC   = { std::byte{ 'H' }, std::byte{ 'K' },
+                                                                         std::byte{ 'E' }, std::byte{ 'Y' } };
+    inline constexpr uint32_t                 PACK_KEYS_BLOB_VERSION = 1;
+    inline constexpr size_t PACK_KEYS_BLOB_SIZE = 8 + PACK_KEY_SIZE + PACK_PUBLIC_KEY_SIZE;
+
+    // A serialized PackKeys. It holds the encryption key, so like PackKeys it wipes itself when
+    // destroyed (CODING_CONVENTIONS 4.5 waived for key material).
+    struct PackKeysBlob
+    {
+        std::array<std::byte, PACK_KEYS_BLOB_SIZE> Bytes{};
+
+        PackKeysBlob()                               = default;
+        PackKeysBlob(const PackKeysBlob&)            = default;
+        PackKeysBlob& operator=(const PackKeysBlob&) = default;
+        PackKeysBlob(PackKeysBlob&&)                 = default;
+        PackKeysBlob& operator=(PackKeysBlob&&)      = default;
+        FILE_SYSTEM_API ~PackKeysBlob();
+    };
+
+    [[nodiscard]] FILE_SYSTEM_API PackKeysBlob SerializePackKeys(const PackKeys& keys) noexcept;
+
+    // The keys in a blob, or nullopt, logged, when it is not one (another size or magic, or another
+    // version).
+    [[nodiscard]] FILE_SYSTEM_API std::optional<PackKeys> ParsePackKeys(std::span<const std::byte> blob);
 
     // The key a path inside an archive is found by: backslashes to slashes, repeated slashes, "."
     // and ".." folded, ASCII letters lowered (other bytes kept as they are). nullopt for an empty path,
