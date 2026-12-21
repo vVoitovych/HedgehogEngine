@@ -818,3 +818,22 @@ TEST_CASE("Package - packed over a loose package, a failed swap keeps the loose 
     CHECK(fixture.PackagedFiles() == ExpectedPackedPackage());
     CHECK(OpenPackedArchive(fixture.Out.Path()) != nullptr);
 }
+
+TEST_CASE("Package - a journal that cannot be read beside an .old stops the pack, touching nothing")
+{
+    PackageFixture       fixture;
+    const StagingCleanup staging{ Cooker::PackageStagingDir(fixture.Out.Path()) };
+    REQUIRE(Cooker::PackageGame(Packed(fixture.Desc())).Errors.empty());
+    const std::filesystem::path out = fixture.Out.Path();
+
+    // As a power cut could leave it: the renames kept, the journal's contents lost.
+    std::filesystem::rename(out / "Game.hpak", out / "Game.hpak.old");
+    fixture.Out.WriteFile("Game.hpak", "the new archive");
+    WriteBytes(staging.Folder / "swap.pending", std::string(16, '\0'));
+    const std::string state = ReadBytes(out / "Game.hpak") + ReadBytes(out / "Game.hpak.old");
+
+    const Cooker::PackageResult stopped = Cooker::PackageGame(Packed(fixture.Desc()));
+    REQUIRE(stopped.Errors.size() == 1);
+    CHECK(stopped.Errors[0].find("swap.pending") != std::string::npos);
+    CHECK(ReadBytes(out / "Game.hpak") + ReadBytes(out / "Game.hpak.old") == state);
+}

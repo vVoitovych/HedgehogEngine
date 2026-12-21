@@ -305,6 +305,8 @@ namespace Cooker
 
         const std::map<std::string, ManifestEntry> previous = ReadManifest(outDir);
         std::map<std::string, ManifestEntry>       written;
+        const auto unmanaged = [&](const std::string& path)
+        { return std::find(options.Unmanaged.begin(), options.Unmanaged.end(), path) != options.Unmanaged.end(); };
 
         // Encoded first, in memory, so an image that does not decode leaves the package untouched.
         std::vector<std::tuple<std::string, std::filesystem::path, std::vector<std::byte>>> encoded;
@@ -344,6 +346,10 @@ namespace Cooker
         {
             const std::string           key    = file.Target.generic_string();
             const std::filesystem::path target = outDir / file.Target;
+            if (unmanaged(key))
+            {
+                continue; // the caller writes it
+            }
             std::error_code             error;
             const uintmax_t             size = std::filesystem::file_size(file.Source, error);
             const std::optional<std::string> hash = HashFile(file.Source);
@@ -380,16 +386,15 @@ namespace Cooker
             file.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
             if (!file)
             {
-                // Truncated: not recorded with the new hash, so the next cook encodes it again.
+                // Neither recorded with the new hash nor left truncated, so the next cook encodes it again.
                 written.erase(key);
+                std::error_code removeError;
+                std::filesystem::remove(target, removeError);
                 result.Errors.push_back(target.string() + " cannot be written.");
             }
             else
                 ++result.TexturesCompressed;
         }
-
-        const auto unmanaged = [&](const std::string& path)
-        { return std::find(options.Unmanaged.begin(), options.Unmanaged.end(), path) != options.Unmanaged.end(); };
 
         // A file that could not be written stops the removals: the package keeps what it had (a game
         // packed over a loose one keeps its loose content), and the manifest keeps listing those files,
@@ -435,6 +440,10 @@ namespace Cooker
             if (std::filesystem::remove(outDir / path, error))
             {
                 ++result.Removed;
+            }
+            else if (error)
+            {
+                written.emplace(path, entry); // still there: the next cook tries again
             }
         }
 

@@ -10,6 +10,7 @@
 #include <fstream>
 #include <initializer_list>
 #include <iterator>
+#include <share.h>
 #include <string>
 #include <vector>
 
@@ -294,4 +295,27 @@ TEST_CASE("Cooker - RemoveStale off copies and keeps stale entries for the next 
     CHECK(swept.Removed == 1);
     CHECK_FALSE(std::filesystem::exists(out.Path() / "b.txt"));
     CHECK(ReadText(out.Path() / "Game.exe") == "the packager's own");
+}
+
+TEST_CASE("Cooker - a stale file that cannot be removed stays listed, and the next cook removes it")
+{
+    TempDir source;
+    TempDir out;
+    for (const char* name : { "a.txt", "b.txt" })
+    {
+        source.WriteFile(name, name);
+    }
+    REQUIRE(Cooker::CookPackage(PlanOf(source, { "a.txt", "b.txt" }), out.Path()).Errors.empty());
+
+    {
+        std::ifstream held((out.Path() / "b.txt").wstring().c_str(), std::ios::binary, _SH_DENYRW);
+        REQUIRE(held.is_open());
+        const Cooker::CookResult kept = Cooker::CookPackage(PlanOf(source, { "a.txt" }), out.Path());
+        CHECK(kept.Removed == 0);
+        CHECK(ReadText(out.Path() / Cooker::MANIFEST_FILE_NAME).find("b.txt") != std::string::npos);
+    }
+    const Cooker::CookResult again = Cooker::CookPackage(PlanOf(source, { "a.txt" }), out.Path());
+    REQUIRE(again.Errors.empty());
+    CHECK(again.Removed == 1);
+    CHECK_FALSE(std::filesystem::exists(out.Path() / "b.txt"));
 }

@@ -16,10 +16,11 @@ the Cooker and the Editor hold the texture encoder, never the game).
   `<out>/Assets/X` (`ToPackagePath`, which refuses `..` leaving a mount).
 - `<out>/manifest.yaml` (path, size, FNV-1a 64 hash) makes cooks incremental: only changed or missing files are copied,
   and files no longer referenced are removed. A file that cannot be copied or written stops the removals (the
-  manifest keeps listing what stayed, so the next cook removes it): a failed cook removes nothing. A path written this
-  time under another ASCII case (an asset renamed only in case) that is the same file on disk is renamed to the new
-  spelling instead (its folders keep theirs); in a case-sensitive folder the old file is removed. The
-  package holds the closure and nothing else (with `Pack`, the staging folder does; see Package).
+  manifest keeps listing what stayed, so the next cook removes it): a failed cook removes nothing. A stale file that
+  cannot be removed (in use) stays listed too. `CookOptions` (`RemoveStale`, `Unmanaged`) are for packing; see
+  below. A path written this time under another ASCII case (an asset renamed only in case) that is the same file on
+  disk is renamed to the new spelling instead (its folders keep theirs); in a case-sensitive folder the old file is
+  removed. The package holds the closure and nothing else (with `Pack`, the staging folder does; see Package).
 - Engine shaders are recompiled first when a `.spv` is missing or older (`CompileEngineShaders`, glslc from
   `ThirdParty/glslc` unless `--glslc`); without sources or glslc they ship as last compiled, with a warning.
 
@@ -60,10 +61,13 @@ After an interrupted run, the journal has the next run (packed or loose) put the
 anything else, by what it recorded rather than by what is missing, so running that recovery again changes nothing. A
 swap starts only with no `.old` left, so an `.old` under the journal is always its own: one a finished swap cannot
 remove (Windows renames a running `Game.exe` but does not delete it) is a warning, allowed in the package, and refused
-by the next pack until the game is closed. Limitation: runtime DLLs are copied in place in step 2, so a swap that
-then fails leaves the previous pair beside newer DLLs. A packed package
-may then hold only those files, `Game.hpak`, `manifest.yaml` and `Logs/` (a crashed run's log); any other file fails
-it. A plan error fails a packed package before anything is written. A successful loose package
+by the next pack until the game is closed (a loose package keeps it, with the same warning). A journal that cannot
+be read beside an `.old` stops the pack: a power cut could have kept the renames and lost the journal.
+Limitation: runtime DLLs are copied in place in step 2, so a swap that then fails leaves the previous pair beside
+newer DLLs.
+
+A packed package may then hold only those files, `Game.hpak`, `manifest.yaml` and `Logs/` (a crashed run's log); any
+other file fails it. A plan error fails a packed package before anything is written. A successful loose package
 removes a `Game.hpak` left by a packed one (it would win over the loose files).
 
 **Code signing:** `UpdateResourceW` changes `Game.exe`, so sign the package's `Game.exe` (signtool) after packaging,

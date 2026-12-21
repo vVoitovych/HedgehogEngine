@@ -252,6 +252,20 @@ namespace Cooker
             }
             const std::optional<std::array<bool, 2>> existed =
                 pending ? ReadSwapMarker(marker, outDir) : std::nullopt;
+            if (pending && !existed)
+            {
+                // Written only in part, so nothing had moved, and any .old is a finished swap's; unless the
+                // journal was lost after the renames (a power cut). Then guessing could pair halves: stop.
+                std::error_code oldError;
+                if (FindLeftoverOld(outDir, oldError))
+                {
+                    result.Errors.push_back(ToText(marker) + " cannot be read, and an .old is beside " +
+                                            ToText(outDir / GAME_EXE_NAME) + " or " +
+                                            ToText(outDir / FS::PACKAGE_ARCHIVE_NAME) +
+                                            ": put back the pair that plays, remove the marker, and package again.");
+                    return false;
+                }
+            }
             const std::array<std::filesystem::path, 2> files    = SwappedFiles(outDir);
             bool                                       restored = true;
             for (size_t i = 0; i < files.size(); ++i)
@@ -317,8 +331,9 @@ namespace Cooker
             std::error_code                            error;
             if (const std::optional<std::filesystem::path> old = FindLeftoverOld(outDir, error))
             {
-                result.Errors.push_back(ToText(*old) + " is still there (is the game running?): close the game and "
-                                        "package again.");
+                result.Errors.push_back(error ? ToText(*old) + " cannot be checked: " + error.message() + "."
+                                              : ToText(*old) + " is still there (is the game running?): close the game "
+                                                               "and package again.");
                 return false;
             }
             std::array<bool, 2> existed{};
@@ -469,7 +484,7 @@ namespace Cooker
         {
             std::vector<std::wstring> allowed = { std::filesystem::path(FS::PACKAGE_ARCHIVE_NAME).wstring(),
                                                   std::filesystem::path(MANIFEST_FILE_NAME).wstring() };
-            // A swap's .old files that could not be removed yet (SwapIn warns; the next package removes them).
+            // A swap's .old files that could not be removed yet (SwapIn warns; the next pack refuses until they go).
             for (const std::filesystem::path& file : SwappedFiles(outDir))
             {
                 allowed.push_back(WithSuffix(file.filename(), OLD_SUFFIX).wstring());
@@ -567,8 +582,9 @@ namespace Cooker
             }
             if (const std::optional<std::filesystem::path> old = FindLeftoverOld(outDir, error))
             {
-                result.Errors.push_back(ToText(*old) + " is still there (is the game running?): close the game and "
-                                        "package again.");
+                result.Errors.push_back(error ? ToText(*old) + " cannot be checked: " + error.message() + "."
+                                              : ToText(*old) + " is still there (is the game running?): close the game "
+                                                               "and package again.");
                 return;
             }
             const std::optional<std::string> stamp   = ReadStamp(staging);
