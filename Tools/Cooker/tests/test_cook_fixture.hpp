@@ -2,12 +2,24 @@
 
 // The fixture project the Cooker's tests cook and package. Test code only.
 
+#include "EmbedKeys.hpp"
+#include "FileSystem/api/PackArchive.hpp"
+#include "FileSystem/api/PathUtils.hpp"
 #include "FileSystem/tests/test_helpers.hpp"
 
 #include <algorithm>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <vector>
+
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <Windows.h>
 
 namespace CookTest
 {
@@ -108,4 +120,26 @@ Scene:
             std::filesystem::remove_all(Folder, error);
         }
     };
+
+    // Writes a real executable, this test's own, as binaries/Game.exe: packing puts the keys into the
+    // package's copy of it, which needs an image with resources.
+    inline void WriteGameExecutable(const std::filesystem::path& binaries)
+    {
+        std::wstring self(32768, L'\0'); // the longest path Windows has
+        self.resize(GetModuleFileNameW(nullptr, self.data(), static_cast<DWORD>(self.size())));
+        REQUIRE_FALSE(self.empty());
+        std::filesystem::copy_file(self, binaries / "Game.exe", std::filesystem::copy_options::overwrite_existing);
+    }
+
+    // A packed package's archive, opened as the game opens it: with the keys its Game.exe carries.
+    // nullptr when Game.exe carries none or the archive does not open with them.
+    inline std::shared_ptr<const FS::PackArchive> OpenPackedArchive(const std::filesystem::path& outDir)
+    {
+        const std::optional<FS::PackKeys> keys = Cooker::ReadEmbeddedKeys(outDir / "Game.exe");
+        if (!keys)
+        {
+            return nullptr;
+        }
+        return FS::PackArchive::Open(outDir / FS::PACKAGE_ARCHIVE_NAME, *keys);
+    }
 }
